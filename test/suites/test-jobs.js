@@ -1253,6 +1253,7 @@ exports.tests = [
 		// process in order for this lifecycle to be exercised end-to-end.
 		let { data:create_data } = await this.request.json( this.api_url + '/app/create_event/v1', {
 			title: "Job Resume API Test Event",
+			fields: [{ id: 'injected_param', type: 'text', title: 'Resume Parameter' }],
 			enabled: true,
 			category: "general",
 			targets: ["main"],
@@ -1395,6 +1396,7 @@ exports.tests = [
 		const category_id = this.category_final_id || 'general';
 		let { data } = await this.request.json( this.api_url + '/app/create_event/v1', {
 			"title": "Simple Test Event",
+			"fields": [{ "id": "duration", "type": "text", "value": "1" }],
 			"enabled": true,
 			"category": 'general',
 			"targets": ["main"],

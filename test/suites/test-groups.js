@@ -224,13 +224,16 @@ exports.tests = [
 			
 			// An administrator can still save the feature. Restricted accounts cannot
 			// edit or run that Event just by omitting its inherited override.
-			let dynamic = await this.request.json( this.api_url + '/app/update_event/v1', { id: event_id, params: { ...event.params, _xy_override_targets: 'main' } } );
+			let dynamic = await this.request.json( this.api_url + '/app/update_event/v1', {
+				id: event_id, fields: [{ id: '_xy_override_targets', type: 'hidden', value: '' }],
+				params: { ...event.params, _xy_override_targets: 'main' }
+			} );
 			assert.equal( dynamic.data.code, 0, "administrator retains runtime targeting" );
 			for (var api of ['update_event', 'run_event']) {
 				let denied = await this.request.json( this.api_url + '/app/' + api + '/v1', { id: event_id }, options );
 				assert.equal( denied.data.code, 'access', "inherited runtime targeting blocks " + api );
 			}
-			await this.request.json( this.api_url + '/app/update_event/v1', { id: event_id, params: event.params } );
+			await this.request.json( this.api_url + '/app/update_event/v1', { id: event_id, fields: [], params: event.params } );
 			
 			// Delayed and suspended job operations must also check saved and injected
 			// parameters before they change any job state.

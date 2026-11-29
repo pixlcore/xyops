@@ -73,6 +73,62 @@ function createMagicAPIFixture(type = 'event') {
 	};
 }
 
+// helper: exercise authenticated parameter handling without saving real events
+// or starting jobs. Keep the real validators, access checks and parameter locks.
+function createParamAPIFixture(type = 'event', admin = false) {
+	var api = new API();
+	var jobs = [];
+	var writes = [];
+	var user = {
+		username: 'param_runner', active: true, categories: ['param_cat'], groups: ['param_group'],
+		privileges: { admin, run_jobs: true, create_events: true, edit_events: true }
+	};
+	var event = {
+		id: 'param_event', title: 'Parameter Test', enabled: true, type,
+		category: 'param_cat', targets: (type == 'workflow') ? [] : ['param_group'], algo: 'random',
+		plugin: (type == 'workflow') ? '_workflow' : 'param_plugin',
+		params: { saved_only: 'trusted saved value', caller: 'saved caller' },
+		fields: [{ id: 'caller', type: 'text', value: 'default caller' }, { id: 'count', type: 'text', value: '1', regex: '^\\d+$' }],
+		triggers: [{ id: 'manual', type: 'manual', enabled: true }]
+	};
+	if (type == 'workflow') event.workflow = { nodes: [], connections: [] };
+	else Object.assign(event.params, { script: 'trusted script', annotate: true });
+	
+	api.master = true;
+	api.events = [event];
+	api.plugins = [{ id: 'param_plugin', params: [{ id: 'script', locked: true, required: true, value: 'default script' }, { id: 'annotate' }] }];
+	api.categories = [{ id: 'param_cat' }];
+	api.roles = api.tags = [];
+	api.api = { logError: function() {} };
+	api.config = {
+		get: function() { return 'test-secret'; },
+		getPath: function(path) { return (path == 'ui.control_type_labels.text') ? 'Text' : []; }
+	};
+	api.stringValue = Util.prototype.stringValue;
+	api.loadSession = function(args, callback) { callback(null, { username: user.username }, user); };
+	api.logDebug = api.logTransaction = api.putState = api.doUserBroadcastAllEvents = function() {};
+	api.getClientInfo = function() { return {}; };
+	api.launchJob = function(job, callback) { jobs.push(job); callback(null, 'param_job'); };
+	api.storage = {
+		listPush: function(key, data, callback) { writes.push(Tools.copyHash(data, true)); callback(); },
+		listFindUpdate: function(key, criteria, data, callback) {
+			var updated = Tools.mergeHashes(event, data);
+			writes.push(Tools.copyHash(updated, true));
+			callback(null, updated);
+		}
+	};
+	
+	return {
+		api, event, jobs, writes, user,
+		invoke(method, params = {}, query = {}) {
+			var response = null;
+			api['api_' + method]({ params, query, ips: ['127.0.0.1'], request: { url: '/api/app/' + method + '/v1', headers: {} } }, function(data) { response = data; });
+			assert.ok(response, method + ' handler responded');
+			return response;
+		}
+	};
+}
+
 // helper: validate workflow node params in isolation, without starting a server
 // or saving events.  Use the real validator and API error callback for each type.
 function createWorkflowNodeValidationFixture(type, fields) {
@@ -104,6 +160,126 @@ function createWorkflowNodeValidationFixture(type, fields) {
 }
 
 exports.tests = [
+
+	async function test_api_run_event_filters_undeclared_params(test) {
+		// Filter after unpacking every supported transport, using saved Event
+		// declarations rather than a caller's attempted replacement fields.
+		for (var type of ['event', 'workflow']) {
+			for (var admin of [false, true]) {
+				for (var transport of ['post', 'query', 'json', 'legacy']) {
+					var fixture = createParamAPIFixture(type, admin);
+					fixture.user.privileges = { admin, run_jobs: true };
+					var incoming = { LD_PRELOAD: 'untrusted', NODE_OPTIONS: 'untrusted', BASH_ENV: 'untrusted', PATH: 'untrusted', 'BASH-ENV': 'untrusted', constructor: 'untrusted', saved_only: 'untrusted', caller: '', count: 0 };
+					if (type == 'event') Object.assign(incoming, { script: 'replacement script', annotate: false });
+					var params = { id: fixture.event.id, input: { data: { LD_PRELOAD: 'ordinary input' } }, fields: [{ id: 'LD_PRELOAD', type: 'text' }] };
+					var query = {};
+					if (transport == 'post') params.params = incoming;
+					else if (transport == 'query') query.params = incoming;
+					else if (transport == 'json') params.json = JSON.stringify({ params: incoming });
+					else Object.keys(incoming).forEach(function(key) { query['params/' + key] = incoming[key]; });
+					
+					assert.equal(fixture.invoke('run_event', params, query).code, 0, type + ': ' + transport + ' succeeds');
+					var job = fixture.jobs[0];
+					assert.deepEqual(job.fields, fixture.event.fields, 'caller cannot redefine fields for a later resume');
+					for (var key of ['LD_PRELOAD', 'NODE_OPTIONS', 'BASH_ENV', 'PATH', 'BASH-ENV', 'constructor']) {
+						assert.ok(!Object.hasOwn(job.params, key), key + ' cannot become a job parameter');
+					}
+					assert.equal(job.params.saved_only, 'trusted saved value', 'saved-only names cannot be overridden');
+					assert.equal(job.params.caller, '', 'declared empty string survives');
+					assert.equal(job.params.count, 0, 'declared zero survives');
+					assert.deepEqual(job.input.data, { LD_PRELOAD: 'ordinary input' }, 'input data remains separate');
+					if (type == 'event') {
+						assert.equal(job.params.script, admin ? 'replacement script' : 'trusted script', 'locks retain their existing behavior');
+						assert.equal(job.params.annotate, false, 'declared false survives');
+					}
+				}
+			}
+		}
+	},
+	
+	async function test_api_resume_job_filters_undeclared_params(test) {
+		// A resume may change declared values, but cannot introduce new process
+		// environment names or replace trusted saved-only parameters.
+		for (var type of ['event', 'workflow']) {
+			for (var admin of [false, true]) {
+				var fixture = createParamAPIFixture(type, admin);
+				fixture.user.privileges = { admin, run_jobs: true };
+				var job = Tools.copyHash(fixture.event, true);
+				Object.assign(job, { id: 'param_job', suspended: true, actions: [{ type: 'suspend', active: true, date: Tools.timeNow(true) }] });
+				fixture.api.activeJobs = { param_job: job };
+				fixture.api.jobDetails = { param_job: {} };
+				var params = { LD_PRELOAD: 'untrusted', NODE_OPTIONS: 'untrusted', BASH_ENV: 'untrusted', PATH: 'untrusted', 'BASH-ENV': 'untrusted', constructor: 'untrusted', saved_only: 'untrusted', caller: '', count: 0, script: 'replacement script', annotate: false };
+				
+				assert.equal(fixture.invoke('resume_job', { id: job.id, params }).code, 0, 'resume succeeds');
+				for (var key of ['LD_PRELOAD', 'NODE_OPTIONS', 'BASH_ENV', 'PATH', 'BASH-ENV', 'constructor']) {
+					assert.ok(!Object.hasOwn(job.params, key), key + ' cannot become a job parameter');
+				}
+				assert.equal(job.params.saved_only, 'trusted saved value', 'existing saved-only value is preserved');
+				assert.equal(job.params.caller, '', 'declared empty string survives');
+				assert.equal(job.params.count, 0, 'declared zero survives');
+				assert.ok(!job.suspended, 'job is resumed');
+				if (type == 'event') {
+					assert.equal(job.params.script, admin ? 'replacement script' : 'trusted script', 'locks retain their existing behavior');
+					assert.equal(job.params.annotate, false, 'declared plugin parameter survives');
+				}
+				else assert.ok(!Object.hasOwn(job.params, 'script') && !Object.hasOwn(job.params, 'annotate'), 'workflows only accept Event fields');
+			}
+		}
+	},
+	
+	async function test_api_event_writes_filter_undeclared_params(test) {
+		// Both persistence routes filter explicit incoming params. Updates use
+		// the effective field/plugin definitions, including sparse requests.
+		for (var method of ['create_event', 'update_event']) {
+			for (var type of ['event', 'workflow']) {
+				for (var admin of [false, true]) {
+					var fixture = createParamAPIFixture(type, admin);
+					var params = (method == 'create_event') ? Tools.copyHash(fixture.event, true) : { id: fixture.event.id };
+					if (method == 'create_event') params.id = 'new_param_event';
+					params.params = { LD_PRELOAD: 'untrusted', NODE_OPTIONS: 'untrusted', BASH_ENV: 'untrusted', PATH: 'untrusted', 'BASH-ENV': 'untrusted', constructor: 'untrusted', saved_only: 'untrusted', caller: '', count: 0, script: 'replacement script', annotate: false };
+					
+					assert.equal(fixture.invoke(method, params).code, 0, method + ': ' + type + ' succeeds');
+					var saved = fixture.writes[0];
+					for (var key of ['LD_PRELOAD', 'NODE_OPTIONS', 'BASH_ENV', 'PATH', 'BASH-ENV', 'constructor', 'saved_only']) {
+						assert.ok(!Object.hasOwn(saved.params, key), key + ' cannot be persisted without a declaration');
+					}
+					assert.equal(saved.params.caller, '', 'declared empty string is persisted');
+					assert.equal(saved.params.count, 0, 'declared zero is persisted');
+					if (type == 'event') {
+						assert.equal(saved.params.script, admin ? 'replacement script' : (method == 'create_event') ? 'default script' : 'trusted script', 'locked values retain their existing behavior');
+						assert.equal(saved.params.annotate, false, 'declared false is persisted');
+					}
+					else assert.ok(!Object.hasOwn(saved.params, 'script') && !Object.hasOwn(saved.params, 'annotate'), 'workflows only persist Event fields');
+				}
+			}
+		}
+		
+		var fixture = createParamAPIFixture();
+		assert.equal(fixture.invoke('update_event', { id: fixture.event.id, title: 'Sparse update' }).code, 0);
+		assert.equal(fixture.writes[0].params.saved_only, 'trusted saved value', 'omitted params preserve saved values');
+	},
+	
+	async function test_api_param_filter_uses_effective_declarations(test) {
+		// Plugin switches use the selected plugin's schema. Field edits on the
+		// persistence route use the new declarations supplied with the update.
+		for (var method of ['run_event', 'update_event']) {
+			var fixture = createParamAPIFixture();
+			fixture.api.plugins.push({ id: 'other_plugin', params: [{ id: 'other', value: 'default' }] });
+			assert.equal(fixture.invoke(method, { id: fixture.event.id, plugin: 'other_plugin', params: { other: 'accepted', annotate: false, LD_PRELOAD: 'untrusted' } }).code, 0);
+			var result = (method == 'run_event') ? fixture.jobs[0] : fixture.writes[0];
+			assert.equal(result.params.other, 'accepted', 'new plugin parameter is accepted');
+			assert.ok(!Object.hasOwn(result.params, 'LD_PRELOAD'), 'unknown name remains filtered');
+			if (method == 'update_event') assert.ok(!Object.hasOwn(result.params, 'annotate'), 'old plugin does not authorize incoming names');
+		}
+		
+		var fixture = createParamAPIFixture();
+		assert.equal(fixture.invoke('update_event', {
+			id: fixture.event.id, fields: [{ id: 'new_field', type: 'text' }],
+			params: { script: 'trusted script', new_field: 'accepted', caller: 'removed field' }
+		}).code, 0);
+		assert.equal(fixture.writes[0].params.new_field, 'accepted', 'new field declaration is used');
+		assert.ok(!Object.hasOwn(fixture.writes[0].params, 'caller'), 'removed field no longer authorizes incoming names');
+	},
 
 	async function test_api_get_events(test) {
 		// list all events
