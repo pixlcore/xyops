@@ -239,6 +239,17 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 		this.termStats = data.data;
 	}
 	
+	comm_termFile(socket, data) {
+		// trigger file download (sent from server)
+		this.allowDeactivate = true;
+		window.location = data.url;
+		
+		var file = data.file;
+		app.showMessage('info', "Your requested file is downloading: " + encode_entities(file.name) + " (" + get_text_from_bytes(file.size) + ")");
+		
+		setTimeout( () => { delete this.allowDeactivate; }, 1000 );
+	}
+	
 	comm_termClose(socket, data) {
 		// terminal has closed remotely
 		this.term.write( "\r\n\r\n(Terminal has closed on the remote side.)\r\n" );
@@ -358,11 +369,13 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 	
 	onBeforeUnload() {
 		// Request confirmation while a terminal session is active.
+		if (this.allowDeactivate) return false;
 		if (this.termID) return 'Close this terminal session?';
 	}
 	
 	onDeactivate() {
 		// do not allow page to deactivate (standalone)
+		if (this.allowDeactivate) return true;
 		return false;
 	}
 	
