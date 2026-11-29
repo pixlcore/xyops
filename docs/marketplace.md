@@ -234,6 +234,39 @@ v2.0.0
 
 Using [semver](https://semver.org/) style versioning is recommended, but not required.
 
+## GitHub Releases and Release Notes
+
+You can add release notes to your Plugin by publishing a GitHub Release for each version.  xyOps displays these notes in the Marketplace install / upgrade dialog, so users can read about changes and any required upgrade steps before proceeding.  Release notes are optional, but are especially helpful when a version introduces breaking changes or deprecates functionality.
+
+A Git tag by itself does not include release notes.  To add them to an existing tag:
+
+1. Open your Plugin's repository on GitHub and click **Releases**.
+2. Click **Draft a new release**.
+3. Under **Choose a tag**, select the version you are publishing, such as `v1.0.1`.  Use the exact tag name listed in your Marketplace metadata, including the leading `v` if present.  You can also create a new tag here, selecting the branch or commit that contains the release files.
+4. Enter a **Release title**, such as `Version 1.0.1`.
+5. In **Describe this release**, write your release notes in Markdown.  You can start with **Generate release notes**, then add any instructions users need before upgrading.
+6. Click **Publish release**.  For a stable release, leave **This is a pre-release** unchecked.  Saving a draft does not make the notes publicly available to xyOps.
+
+See GitHub's [release management instructions](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) for more details.  To add or revise notes on an existing release, open **Releases**, edit the release, update its description, and click **Update release**.
+
+Put upgrade instructions near the top of the notes, especially if users need to change Plugin parameters, update dependencies, or adjust workflows.  For example:
+
+```markdown
+The `timeout` parameter now uses seconds instead of milliseconds.  Before
+running your existing workflows, change values such as `30000` to `30`.
+
+**Changes**
+
+- Added support for custom request headers.
+- Fixed an issue with retrying failed requests.
+```
+
+xyOps reads the GitHub Release description, rather than a `CHANGELOG.md` file or the tag's commit message.  Headings, lists, links, and code blocks are supported.  Raw HTML is displayed as text.  If you keep a separate changelog, you can link to it from the release notes.
+
+The notes follow the version selected in the install / upgrade dialog.  The release's tag must match that version exactly.  Selecting **Latest Stable** shows notes for the first version in the Marketplace listing's `versions` array, regardless of which release GitHub labels as latest.  If the matching release is unavailable or has no notes, the dialog displays "(No release notes provided.)".  The default release request retrieves up to 30 releases, so older releases outside that list will also have no notes in the dialog.
+
+Publishing a GitHub Release does not automatically update your Marketplace listing.  After publishing a new version, update the listing's `versions` array and `modified` date through a [Marketplace submission](#marketplace-submission), placing the latest stable version first.  Release notes do not replace the tagged `xyops.json`, `README.md`, or other files required for installation.
+
 ## Examples
 
 See the following repositories which are good example Plugins to use as references:

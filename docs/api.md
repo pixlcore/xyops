@@ -4068,7 +4068,7 @@ Response: `200 OK` with a streamed file. CSV and TSV responses include a header 
 GET /api/app/marketplace/v1
 ```
 
-Search listings and fetch detailed product information from the [xyOps Marketplace](marketplace.md).  All Marketplace modes require a valid administrator session or API Key.  The marketplace data exists only on GitHub, so this will trigger an external request, but the data is cached locally after the first fetch (default TTL is 1 hour).  The API has three different modes, triggered by different parameters:
+Search listings and fetch detailed product information from the [xyOps Marketplace](marketplace.md).  All Marketplace modes require a valid administrator session or API Key.  The marketplace catalog metadata is fetched from GitHub and cached locally after the first fetch (default TTL is 1 hour).  Product file and release requests also access upstream repositories.  The API has four different modes, triggered by different parameters:
 
 **Search Listings:**
 
@@ -4180,6 +4180,38 @@ Response:
 Fetch Logo: `GET /api/app/marketplace/v1?id=pixlcore/xyplug-bluesky&logo=1`
 
 (The response is binary in this case.)
+
+**Get Product Releases:**
+
+Fetch a product's published GitHub Releases, including their release notes.  Specify the product's Marketplace `id` and set `releases=1`:
+
+```
+GET /api/app/marketplace/v1?id=pixlcore/xyplug-bluesky&releases=1
+```
+
+Example response (release objects abbreviated):
+
+```json
+{
+	"code": 0,
+	"data": [
+		{
+			"tag_name": "v1.0.3",
+			"name": "Version 1.0.3",
+			"body": "## Changes\n\nFixed an issue with posting images.",
+			"html_url": "https://github.com/pixlcore/xyplug-bluesky/releases/tag/v1.0.3",
+			"draft": false,
+			"prerelease": false
+		}
+	]
+}
+```
+
+The `data` array contains the upstream release objects without modification.  The `tag_name` identifies the version, `name` is the release title, and `body` contains the Markdown release notes, which may be empty or null.  A repository without published releases returns an empty array.  Git tags alone do not create release entries.
+
+This mode ignores `version` and returns the upstream release list, rather than a single release.  With the default GitHub URL, it returns the first page of up to 30 releases; pagination parameters are not forwarded.  For upstream fields and pagination defaults, see the [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#list-releases).
+
+The Marketplace install / upgrade dialog matches `tag_name` to the exact version being installed.  For "Latest Stable", this is the first version in the product listing's `versions` array.  If no matching release is returned, or its body is empty, the dialog displays "(No release notes provided.)".  See [GitHub Releases and Release Notes](marketplace.md#github-releases-and-release-notes) for publishing instructions.
 
 ## Secrets
 

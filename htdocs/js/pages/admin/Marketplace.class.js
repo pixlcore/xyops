@@ -802,7 +802,7 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 		var title = installed ? `Upgrade ${product.title}` : `Install ${product.title}`;
 		var btn = installed ? ['package-up', 'Upgrade...'] : ['package-down', 'Install...'];
 		
-		html += '<div class="dialog_box_content">';
+		html += '<div class="dialog_box_content maximize scroll">';
 		
 		// current
 		html += this.getFormRow({
@@ -823,6 +823,12 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 			})
 		});
 		
+		// release notes
+		html += this.getFormRow({
+			label: '<span id="s_mkt_rel_notes_label"></span>',
+			content: `<div id="d_mkt_rel_notes" class="markdown-body" style="margin-top:1em">...</div>`
+		});
+		
 		html += '</div>';
 		Dialog.confirm( title, html, btn, function(result) {
 			if (!result) return;
@@ -840,6 +846,45 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 		
 		SingleSelect.init('#fe_mkt_version');
 		Dialog.autoResize();
+		
+		var release_data = null;
+		var change_release_version = function() {
+			// Match the exact version being installed, including Latest Stable.
+			var rel = $('#fe_mkt_version').val() || product.versions[0];
+			
+			var release = find_object( release_data, { tag_name: rel } );
+			if (!release || !release.body || !release.body.trim()) {
+				$('#s_mkt_rel_notes_label').html( 'Release Notes' );
+				$('#d_mkt_rel_notes').css('margin-top', 0).html( '(No release notes provided.)' );
+				Dialog.autoResize();
+				return;
+			}
+			
+			// Render third-party notes safely and keep the release title as plain text.
+			var html = renderMarkdownText(release.body);
+			$('#s_mkt_rel_notes_label').text( (release.name || release.tag_name) + ' Release Notes:' );
+			
+			// Shorten raw URLs within this repo, keeping descriptive link labels intact.
+			var repo_url = 'https://github.com/' + product.id + '/';
+			$('#d_mkt_rel_notes').css('margin-top', '1em').html( html ).find('a[href]').attr('target', '_blank').each( function() {
+				var $link = $(this);
+				var text = $link.text();
+				if ($link.attr('href').startsWith(repo_url) && text.startsWith(repo_url)) {
+					$link.html( encode_entities(text.substring(repo_url.length)) + '<i style="padding-left:3px" class="mdi mdi-open-in-new"></i>' );
+				}
+			} );
+			
+			Dialog.autoResize();
+		}; // change_release_version
+		
+		// load release list
+		app.api.get( 'app/marketplace', { id: product.id, releases: 1 }, function(resp) {
+			// grab full release data for notes
+			release_data = resp.data;
+			
+			$('#fe_mkt_version').on('change', change_release_version);
+			change_release_version();
+		} ); // api.get
 	}
 	
 	do_install_prep(resp) {
