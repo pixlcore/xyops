@@ -224,9 +224,15 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 			ansiColor( colors.gray, 'OS: ' ) +
 				ansiColor( colors.cyan, ansiBold(os.platform + ' ' + os.distro + ' ' + os.release) ) + 
 				ansiColor( colors.gray, ' (' + os.arch + ')' )
-		].join(eol) + eol + eol;
+		];
 		
-		this.term.write(welcome);
+		if (info.features?.termSend) welcome.push(
+			ansiColor( colors.gray, `Drag n' drop files to upload, or type ` ) +
+				ansiColor( colors.teal, ansiBold('xysend FILE') ) +
+				ansiColor( colors.gray, ' to download.' )
+		);
+		
+		this.term.write( welcome.join(eol) + eol + eol );
 	}
 	
 	comm_termWrite(socket, data) {
