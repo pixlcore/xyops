@@ -45,7 +45,7 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 		this.fields = resp.fields;
 		
 		if (!args.offset) args.offset = 0;
-		if (!args.limit) args.limit = config.items_per_page;
+		if (!args.limit) args.limit = 1000;
 		
 		app.setWindowTitle('Marketplace');
 		app.setHeaderTitle( '<i class="mdi mdi-cart-variant">&nbsp;</i>Marketplace' );
