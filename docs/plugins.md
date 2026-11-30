@@ -245,94 +245,131 @@ If you track metrics in units other than seconds, you can provide the `scale`.  
 
 The slightly more complex format produced by our own [pixl-perf](https://www.npmjs.com/package/pixl-perf) library is also supported.
 
-##### Custom Content
+##### User Content
 
-If your Plugin produces statistics or other tabular data, you can have xyOps render this into a table on the Job Details page.  You can do this during or at the end of a job run.  Simply print a JSON object with a property named `table`, containing the following keys:
+Use `sections` to display one or more user content boxes on the Job Details page, both during and after a job.  Include an array of section objects in your Plugin's JSON output.  A new `id` creates a box, and sending the same `id` again updates that box.  Sections omitted from an update remain unchanged.
 
-| Property Name | Description |
-|---------------|-------------|
-| `title` | Optional title displayed above the table, defaults to "Job Data Table". |
-| `header` | Optional array of header columns, displayed in shaded bold above the main data rows. |
-| `rows` | **Required** array of rows, with each one being its own inner array of column values. |
-| `caption` | Optional caption to show under the table (centered, small gray text). |
+| Property Name | Type | Description |
+|---------------|------|-------------|
+| `id` | String | **Required** Section ID, unique within the job.  Use only letters (`A-Z`, `a-z`), digits and underscores. |
+| `type` | String | **Required unless deleting.** Content format: `text`, `markdown`, `html` or `table`. |
+| `content` | String | For `text`, `markdown` and `html`, the content to display or append.  Not used for `table`. |
+| `header` | Array | For `table`, optional column headings.  Retained when omitted from later updates. |
+| `rows` | Array | **Required on every `table` update, unless deleting.** Array of rows, each an array of cell values. |
+| `title` | String | Optional box title, defaults to "User Content". |
+| `caption` | String | Optional caption displayed below the content. |
+| `append` | Boolean | Optional, defaults to `false`.  Set to `true` to append content or table rows instead of replacing them. |
+| `delete` | Boolean | Optional, defaults to `false`.  Set to `true` to remove the section's box.  Only `id` and `delete` are needed. |
 
-Here is an example data table.  Note that this has been expanded for documentation purposes, but in practice your JSON needs to be compacted onto a single line when printed to STDOUT.
+The examples below are pretty-printed for readability.  For actual use, all JSON messages must be compacted onto a single line when printed to STDOUT, with a newline at the end of each message.
 
-```json
-{
-	"xy": 1,
-	"table": {
-		"title": "Sample Job Stats",
-		"header": [
-			"IP Address", "DNS Lookup", "Flag", "Count", "Percentage"
-		],
-		"rows": [
-			["62.121.210.2", "directing.com", "MaxEvents-ImpsUserHour-DMZ", 138, "0.0032%" ],
-			["97.247.105.50", "hsd2.nm.comcast.net", "MaxEvents-ImpsUserHour-ILUA", 84, "0.0019%" ],
-			["21.153.110.51", "grandnetworks.net", "InvalidIP-Basic", 20, "0.00046%" ],
-			["95.224.240.69", "hsd6.mi.comcast.net", "MaxEvents-ImpsUserHour-NM", 19, "0.00044%" ],
-			["72.129.60.245", "hsd6.nm.comcast.net", "InvalidCat-Domestic", 17, "0.00039%" ],
-			["21.239.78.116", "cable.mindsprung.com", "InvalidDog-Exotic", 15, "0.00037%" ],
-			["172.24.147.27", "cliento.mchsi.com", "MaxEvents-ClicksPer", 14, "0.00035%" ],
-			["60.203.211.33", "rgv.res.com", "InvalidFrog-Croak", 14, "0.00030%" ],
-			["24.8.8.129", "dsl.att.com", "Pizza-Hawaiian", 12, "0.00025%" ],
-			["255.255.1.1", "favoriteisp.com", "Random-Data", 10, "0%" ]
-		],
-		"caption": "This is an example stats table you can generate from within your Plugin code."
-	}
-}
-```
-
-If you would prefer to generate your own custom HTML content from your Plugin code, and just have it rendered into the Job Details page, you can do that as well.  Simply print a JSON object with a property named `html`, containing the following keys:
-
-| Property Name | Description |
-|---------------|-------------|
-| `title` | Optional title displayed above the section, defaults to "Job Custom Data". |
-| `content` | **Required** Raw HTML content to render into the page. |
-| `caption` | Optional caption to show under your HTML (centered, small gray text). |
-
-Here is an example HTML report.  Note that this has been expanded for documentation purposes, but in practice your JSON needs to be compacted onto a single line when printed to STDOUT.
+For example, this message creates two sections:
 
 ```json
 {
 	"xy": 1,
-	"html": {
-		"title": "Sample Job Report",
-		"content": "This is <b>HTML</b> so you can use <i>styling</i> and such.",
-		"caption": "This is a caption displayed under your HTML content."
-	}
+	"sections": [
+		{
+			"id": "mysummary",
+			"type": "markdown",
+			"title": "My Summary",
+			"content": "## Results\n\n- **Rows:** 10\n- **Errors:** 0"
+		},
+		{
+			"id": "mylog",
+			"type": "text",
+			"title": "My Details",
+			"content": "Started.\n"
+		}
+	]
 }
 ```
 
-Note that only basic HTML elements are allowed here, in order to prevent XSS attacks.  See `sanitize_html_config` in the `/opt/xyops/internal/ui.json` file for the full list of allowed tags.
+The Markdown string uses `\n` for line breaks and renders this block:
 
-If your Plugin generates plain text instead of HTML, you can change `html` to `text`, which will preserve formatting such as whitespace.  Example:
+```markdown
+## Results
+
+- **Rows:** 10
+- **Errors:** 0
+```
+
+To update the summary live, print another line while the job is running:
 
 ```json
 {
 	"xy": 1,
-	"text": {
-		"title": "Sample Text Report",
-		"content": "This is plain text, so no styling allowed here.",
-		"caption": "This is a caption displayed under your text content."
-	}
+	"sections": [
+		{
+			"id": "mysummary",
+			"type": "markdown",
+			"content": "## Results\n\n- **Rows:** 20\n- **Errors:** 0"
+		}
+	]
 }
 ```
 
-Similarly, if your Plugin generates markdown, you can include that instead of HTML or text:
+This replaces the summary content, retains its title, and leaves the details box unchanged.  Omitted titles and captions retain their previous values.
+
+To append to the details box, print:
 
 ```json
 {
 	"xy": 1,
-	"markdown": {
-		"title": "Sample Markdown Report",
-		"content": "This is **Markdown** so you can use *styling*, [links](https://xyops.io) and such.",
-		"caption": "This is a caption displayed under your Markdown content."
-	}
+	"sections": [
+		{
+			"id": "mylog",
+			"type": "text",
+			"append": true,
+			"content": "Finished.\n"
+		}
+	]
 }
 ```
 
-Note that only one of `html`, `text` or `markdown` output is allowed per job (text and markdown are rendered down to HTML).
+Text, Markdown and HTML content is concatenated exactly as supplied, so include any desired newlines or Markdown separators yourself.  Keep the same `type` when appending.  If the ID does not exist yet, `append` creates a new section with the supplied content or rows.  xySat accumulates the content before sending complete snapshots to xyOps, allowing later snapshots to recover dropped intermediate updates.
+
+For a table section, supply `rows` instead of `content`:
+
+```json
+{
+	"xy": 1,
+	"sections": [
+		{
+			"id": "mytable",
+			"type": "table",
+			"title": "My Results",
+			"header": ["Name", "Count"],
+			"rows": [
+				["Processed", 20],
+				["Skipped", 2]
+			]
+		}
+	]
+}
+```
+
+Send the same ID and `type: "table"` with new `rows` to replace them, or include `append: true` to add rows.  You can omit `header` on updates or leave it out entirely for a table without column headings.  Table headings and cells are displayed as plain text and encoded safely into HTML on the server.
+
+To delete a details box, send its ID with `delete: true`.  Omit `type`, `content` and `rows`:
+
+```json
+{
+	"xy": 1,
+	"sections": [
+		{
+			"id": "mylog",
+			"delete": true
+		}
+	]
+}
+```
+
+HTML and rendered Markdown are sanitized on the server, allowing only basic HTML elements to prevent XSS attacks.  Plain text sections preserve whitespace and display their content without HTML formatting.
+
+Send section updates before your final job completion message containing `code`.
+
+The legacy top-level `table`, `text`, `markdown` and `html` output syntax is still supported for compatibility.  For new Plugins, use `sections` as described above.
 
 ##### Job Labels
 

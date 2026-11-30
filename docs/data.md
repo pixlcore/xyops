@@ -557,7 +557,7 @@ An optional array of option IDs for workflow events only, selected using **Workf
 | `isolate_data` | Exclude sub-job output data from the workflow's collected output data. |
 | `isolate_files` | Exclude sub-job output files from the workflow's output files. |
 | `isolate_tags` | Prevent sub-job user tags from being added to the workflow's tags. |
-| `isolate_content` | Prevent sub-job tables and HTML from being displayed as the workflow's custom content. |
+| `isolate_content` | Prevent sub-job tables and HTML from being displayed as the workflow's user content. |
 
 These options are copied to the workflow job when it launches and preserved when it is retried or run again.  They are not inherited by sub-workflows; each workflow uses its own options.  See [Workflow Options](workflows.md#workflow-options) for details.
 
@@ -974,21 +974,11 @@ An array of network connections (TCP/UDP) and additional metadata that are assoc
 
 An array of timeline events that occurred during the job's execution.  This data is used to plot the CPU/Mem/Disk/Net graphs for the job.
 
-### Job.table
+### Job.sections
 
-User writable property for providing a table of data.  Should be specified as an object with `title`, `rows`, `cols` and `caption` properties.  The `title` and `caption` may be omitted.
+An optional array of user-defined content sections, each displayed as its own box on the Job Details page during and after the job.  Each section requires an `id`, unique within the job, and a `type`: `text`, `markdown`, `html` or `table`.  Text, Markdown and HTML sections use a `content` string, while tables use a `rows` array with an optional `header` array.  Sections can also have a `title` and `caption`.
 
-### Job.html
-
-User writable property for providing a HTML-formatted report.  Should be specified as an object with `title`, `content` and `caption` properties.  The `title` and `caption` may be omitted.
-
-### Job.markdown
-
-User writable property for providing a markdown-formatted report.  Should be specified as an object with `title`, `content` and `caption` properties.  The `title` and `caption` may be omitted.  This gets converted to HTML on the back-end.
-
-### Job.text
-
-User writable property for providing a text-formatted report.  Should be specified as an object with `title`, `content` and `caption` properties.  The `title` and `caption` may be omitted.  This gets converted to HTML using a `<pre>` element.
+In the conductor's job record, sections are converted to `type: "html"` with rendered HTML in `content`.  Text and table values are safely encoded, while HTML and rendered Markdown are sanitized on the server.  See [User Content](plugins.md#user-content) for the full property reference and examples.
 
 ### Job.stype
 

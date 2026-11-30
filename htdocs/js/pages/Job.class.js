@@ -2034,6 +2034,7 @@ Page.Job = class Job extends Page.PageUtils {
 	updateUserContent() {
 		// render user table and/or html sections
 		var job = this.job;
+		this.updateUserSections();
 		
 		// don't bash the dom
 		if (job.redraw == this.redraw) return;
@@ -2071,7 +2072,7 @@ Page.Job = class Job extends Page.PageUtils {
 			var $html = this.div.find('#d_job_user_html');
 			$html.show();
 			
-			$html.find('div.box_title > span').html( encode_entities(job.html.title || 'Custom Content') );
+			$html.find('div.box_title > span').html( encode_entities(job.html.title || 'User Content') );
 			
 			var html = '';
 			html += job.html.content;
@@ -2085,6 +2086,50 @@ Page.Job = class Job extends Page.PageUtils {
 		} // html
 		
 		if (job.perf) this.updateUserPerf();
+	}
+	
+	updateUserSections() {
+		// update custom user sections (boxes)
+		var job = this.job;
+		if (!job.sections || !Array.isArray(job.sections) || !job.sections.length) return;
+		
+		job.sections.forEach( section => {
+			if (!section || !isa_hash(section) || (typeof(section.id) != 'string')) return;
+			var dom_id = 'd_user_sect_' + section.id;
+			var $box = this.div.find('#' + dom_id);
+			if ($box.length && ($box.data('redraw') == section.redraw)) return; // unchanged
+			if (section.delete) return $box.remove();
+			
+			// from this point on, type should be html
+			if (section.type != 'html') return;
+			
+			if (!$box.length) {
+				// first time create
+				$box = $(`<div></div>`)
+					.addClass('box toggle')
+					.prop('id', dom_id)
+					.data('redraw', section.redraw)
+					.html(`<div class="box_title"><i></i><span></span></div><div class="box_content table"></div>`);
+				
+				this.div.find('#d_job_user_table').before($box);
+				this.setupToggleBox($box);
+			}
+			
+			$box.find('> div.box_title > span').html( encode_entities(section.title || 'User Content') );
+			var $content = $box.find('> div.box_content');
+			
+			var html = '';
+			html += String(section.content); // pre-sanitized on server
+			if (section.caption) html += '<div class="user_caption">' + encode_entities(section.caption) + '</div>';
+			$content.html( html ); 
+			
+			if (html.match(/\bmarkdown-body\b/)) {
+				this.highlightCodeBlocks( $content );
+				$content.css('font-size', '14px');
+			}
+			
+			$box.data('redraw', section.redraw);
+		} );
 	}
 	
 	generatePieGradient(metrics) {

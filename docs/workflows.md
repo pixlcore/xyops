@@ -425,7 +425,7 @@ For API creation or updates, include `preserve_sev` in the workflow event's `opt
 - **Isolate Data** (`isolate_data`): Exclude sub-job output `data` from the workflow's combined output data.
 - **Isolate Files** (`isolate_files`): Exclude sub-job output files from the workflow's output files.
 - **Isolate Tags** (`isolate_tags`): Prevent sub-job user tags from being added to the workflow's tags.
-- **Isolate Content** (`isolate_content`): Prevent sub-job tables and HTML from being displayed as the workflow's custom content.
+- **Isolate Content** (`isolate_content`): Prevent sub-job tables and HTML from being displayed as the workflow's user content.
 
 Within a workflow, data and files are still passed between its nodes, including through Join controllers.  Tag conditions on a sub-job still use that sub-job's own tags.  The original outputs remain available on the jobs that produced them.
 

@@ -3858,29 +3858,34 @@ Page.Base = class Base extends Page {
 		else if (typeof(elem) == 'string') elem = $(elem);
 		
 		elem.find('div.box.toggle').each( function() {
-			var $box = $(this);
-			var $icon = $box.find('> div.box_title > i').first();
-			var $title = $box.find('> div.box_title > span').first();
-			var $content = $box.find('> div.box_content');
-			
-			var state = app.getPref('toggle_boxes.' + $box.prop('id')) || 'expanded';
-			if (state == 'expanded') $box.addClass('expanded');
-			
-			if ($box.hasClass('expanded')) {
-				// $content.scrollTop(0).css('height', $content[0].scrollHeight);
-			}
-			else {
-				$content.css('height', 0); // .scrollTop( $content[0].scrollHeight );
-			}
-			
-			$icon.addClass('mdi mdi-chevron-down');
-			
-			$icon.off('mouseup').on('mouseup', function() {
-				self.toggleBox(this);
-			});
-			$title.off('mouseup').on('mouseup', function() {
-				self.toggleBox(this);
-			});
+			self.setupToggleBox( $(this) );
+		});
+	}
+	
+	setupToggleBox($box) {
+		// setup single toggle box
+		var self = this;
+		var $icon = $box.find('> div.box_title > i').first();
+		var $title = $box.find('> div.box_title > span').first();
+		var $content = $box.find('> div.box_content');
+		
+		var state = app.getPref('toggle_boxes.' + $box.prop('id')) || 'expanded';
+		if (state == 'expanded') $box.addClass('expanded');
+		
+		if ($box.hasClass('expanded')) {
+			// $content.scrollTop(0).css('height', $content[0].scrollHeight);
+		}
+		else {
+			$content.css('height', 0); // .scrollTop( $content[0].scrollHeight );
+		}
+		
+		$icon.addClass('mdi mdi-chevron-down');
+		
+		$icon.off('mouseup').on('mouseup', function() {
+			self.toggleBox(this);
+		});
+		$title.off('mouseup').on('mouseup', function() {
+			self.toggleBox(this);
 		});
 	}
 	
