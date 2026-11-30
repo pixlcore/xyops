@@ -744,7 +744,17 @@ Specifies which state the job is currently in.  Here is a list of all the possib
 | `starting` | Job is in the process of starting (running start actions). |
 | `active` | Job is currently active (running). |
 | `finishing` | Job is finishing (uploading logs and/or files). |
-| `complete` | Job is complete. |
+| `complete` | Job execution has ended, but completion actions and final record storage may still be in progress.  Wait for [Job.final](#job-final) before consuming the finalized results. |
+
+### Job.complete
+
+A boolean indicating that job execution has completed.  This may be `true` while completion actions and final record storage are still in progress.  To determine when the finalized job results are ready to read, use [Job.final](#job-final).
+
+### Job.final
+
+This is set to `true` on the finalized job record, after completion actions have finished and the job details have been merged.  When polling [get_job](api.md#get_job) or [get_jobs](api.md#get_jobs), wait for `job.final === true` before consuming the final [Job.code](#job-code), [Job.data](#job-data), [Job.files](#job-files), or other results.  Until then, `final` may be absent or false, and the returned fields may still change.
+
+Neither `complete: true` nor `state: "complete"` guarantees that the finalized record is ready.  Checking `final` alone is sufficient; there is no need to also check `complete`.  A finalized job may have succeeded or failed, so check [Job.code](#job-code) for the outcome.
 
 ### Job.started
 
@@ -756,7 +766,7 @@ The timestamp at which the job was last updated (Unix seconds).
 
 ### Job.completed
 
-The timestamp at which the job was completed (Unix seconds).
+The timestamp at which the job was completed (Unix seconds).  Completion actions and final record storage may continue after this timestamp.  Use [Job.final](#job-final) to determine when the finalized results are ready.
 
 ### Job.elapsed
 

@@ -2241,6 +2241,8 @@ Example response:
 
 In addition to the [Standard Response Format](#standard-response-format), this will include a `job` object containing the requested job, and a `token` string used for viewing/downloading the job log (see [view_job_log](#view_job_log) and [download_job_log](#download_job_log)).  For completed workflow jobs, use this same token with [download_workflow_job_logs](#download_workflow_job_logs) to retrieve a report of the sub-job outputs.
 
+When polling for job results, keep polling until `job.final === true` (see [Job.final](data.md#job-final)).  The job may report `complete: true` or `state: "complete"` while completion actions and final record storage are still in progress.  These values do not guarantee that the final result code, output data, or output files are ready.  Checking `final` alone is sufficient; once it is `true`, check [Job.code](data.md#job-code) for success or failure, then consume [Job.data](data.md#job-data) and [Job.files](data.md#job-files), when present.  The top-level response `code` indicates whether the API request succeeded, while `job.code` contains the job's result.
+
 See [Job](data.md#job) for details on the job object.
 
 ### get_jobs
@@ -2283,6 +2285,7 @@ Notes:
 
 - When `verbose` is not set, the following heavy fields are removed: `actions`, `activity`, `html`, `limits`, `procs`, `conns`, `table`, `timelines`, `input`, `data`, `files`.
 - The `jobs` array preserves the order of the requested IDs.  If an individual Job cannot be loaded, its array position contains an object with an `err` property instead of a Job.
+- When polling for results, wait for each returned Job's [Job.final](data.md#job-final) to be `true`.  Neither `complete: true` nor `state: "complete"` guarantees that finalization has finished.  Check each finalized Job's [Job.code](data.md#job-code) for its outcome, and pass `verbose: true` if you also need its output `data` or `files`.  See [get_job](#get_job) for more polling guidance and the `run_event` wait alternative.
 - See [Job](data.md#job) for details on the job object.
 
 ### get_job_log
