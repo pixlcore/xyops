@@ -120,6 +120,60 @@ exports.tests = [
 		// Use the matching objects directly in aggregations with nested values.
 		assert.equal(jexl.evalSync("total(find(items, 'details.name', 'backup'), 'stats.size')", context), -7.5, 'total of nested values in matching objects');
 		assert.equal(jexl.evalSync("average(find(items, 'details.name', 'backup'), 'stats.size')", context), -3.75, 'average of nested values in matching objects');
+	},
+	
+	async function test_expression_array_method_overrides(test) {
+		// Input arrays may shadow built-in methods with functions, junk or getters.
+		// None of these properties should even be read by the expression helpers.
+		var context = {
+			items: [10, 20, 30],
+			records: [{ name: 'daily backup' }, { name: 'other' }]
+		};
+		
+		Object.defineProperty(context.items, 'forEach', {
+			get() { throw new Error('Input forEach getter was accessed'); }
+		});
+		context.items.slice = null;
+		context.items.includes = function() { throw new Error('Input includes method was called'); };
+		Object.defineProperty(context.records, 'filter', {
+			get() { throw new Error('Input filter getter was accessed'); }
+		});
+		
+		assert.equal(jexl.evalSync('total(items)', context), 60, 'total ignores input forEach getter');
+		assert.equal(jexl.evalSync('average(items)', context), 20, 'average ignores input forEach getter');
+		assert.deepEqual(jexl.evalSync('slice(items, 1, 3)', context), [20, 30], 'slice ignores non-callable input method');
+		assert.equal(jexl.evalSync('includes(items, 20)', context), true, 'includes ignores input method override');
+		assert.equal(jexl.evalSync('includes(items, 40)', context), false, 'includes still checks array contents');
+		assert.deepEqual(jexl.evalSync("find(records, 'name', 'backup')", context), [context.records[0]], 'find ignores input filter getter');
+	},
+	
+	async function test_expression_invalid_collections(test) {
+		// Built-in array methods accept some array-like objects, but our helpers
+		// should retain their existing fallbacks for unsupported input types.
+		var invalid = [undefined, null, false, 42, { 0: 'backup', length: 1 }];
+		invalid.forEach( function(value) {
+			var context = { value };
+			assert.equal(jexl.evalSync('total(value)', context), 0, 'total rejects non-array');
+			assert.equal(jexl.evalSync('average(value)', context), 0, 'average rejects non-array');
+			assert.equal(jexl.evalSync("find(value, 'name', 'backup')", context), false, 'find rejects non-array');
+			assert.deepEqual(jexl.evalSync('slice(value, 0, 1)', context), [], 'slice rejects non-array');
+			assert.equal(jexl.evalSync("includes(value, 'backup')", context), false, 'includes rejects unsupported type');
+		} );
+		
+		assert.deepEqual(jexl.evalSync("slice('backup', 0, 1)"), [], 'slice remains array-only');
+	},
+	
+	async function test_expression_string_methods(test) {
+		// Preserve substring matching, numeric string coercion and null guards.
+		assert.equal(jexl.evalSync("includes('daily backup', 'backup')"), true, 'includes matches string substring');
+		assert.equal(jexl.evalSync("includes('daily backup', 'missing')"), false, 'includes rejects missing substring');
+		assert.equal(jexl.evalSync("includes('', '')"), true, 'empty string includes empty substring');
+		assert.equal(jexl.evalSync("includes([], '')"), false, 'empty array has no matching element');
+		assert.equal(jexl.evalSync("match('daily backup', '^daily')"), true, 'match accepts regex pattern string');
+		assert.equal(jexl.evalSync("match('daily backup', '^weekly')"), false, 'match rejects nonmatching pattern');
+		assert.equal(jexl.evalSync("match(123, '^12')"), true, 'match still coerces numbers to strings');
+		assert.equal(jexl.evalSync("match(value, '.*')", { value: null }), false, 'match rejects null');
+		assert.equal(jexl.evalSync("match(value, '.*')", {}), false, 'match rejects undefined');
 	}
 	
 ];
