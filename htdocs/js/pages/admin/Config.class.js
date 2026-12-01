@@ -75,6 +75,7 @@ Page.Config = class Config extends Page.PageUtils {
 				if (row.value === undefined) {
 					// try sample config
 					row.value = get_path( sample, path );
+					row.sample = true;
 					
 					if (row.value === undefined) {
 						// should never happen, but who knows
@@ -89,7 +90,7 @@ Page.Config = class Config extends Page.PageUtils {
 				if (line.match(/<\!--\s+(\w+):\s+(.+?)\s+-->/)) {
 					var key = RegExp.$1;
 					var value = RegExp.$2;
-					if (value.match(/^\{.+\}$/) || value.match(/^\[.+\]$/)) value = JSON.parse(value);
+					if (value.match(/^\{.+\}$/) || value.match(/^\[.+\]$/) || value.match(/^(true|false|null|\-?\d+(\.\d+)?)$/)) value = JSON.parse(value);
 					row[key] = value;
 					
 					if ((key == 'Type') && (value == 'Group')) group_id = row.row_id;
@@ -102,6 +103,11 @@ Page.Config = class Config extends Page.PageUtils {
 			rows.push(row);
 			row = null;
 		}
+		
+		// apply row defaults if we fell back to sample_conf
+		rows.forEach( row => {
+			if (row.sample && ('Fallback' in row)) row.value = row.Fallback;
+		} );
 		
 		this.rows = rows;
 		this.render_config();
@@ -252,7 +258,7 @@ Page.Config = class Config extends Page.PageUtils {
 			case 'Menu':
 				content = this.getFormMenu({ 
 					id: elem_id, 
-					value: row.value, 
+					value: String(row.value), 
 					options: row.Items
 				});
 			break;
@@ -315,10 +321,11 @@ Page.Config = class Config extends Page.PageUtils {
 				case 'Menu':
 					var value = $('#' + row.elem_id).val();
 					// Allow blank values for settings explicitly marked in the config documentation.
-					if (!value.length && row.AllowEmpty !== 'true') {
+					if (!value.length && !row.AllowEmpty) {
 						err = true;
 						return app.badField('#' + row.elem_id, row.Title + ": Value cannot be empty.");
 					}
+					if (row.NumberValues) value = parseFloat(value) || 0;
 					if (value != row.value) overrides[row.path] = value;
 				break;
 				
@@ -356,6 +363,11 @@ Page.Config = class Config extends Page.PageUtils {
 		app.api.post( 'app/admin_update_config', overrides, function(resp) {
 			app.cacheBust = hires_time_now();
 			Dialog.hideProgress();
+			
+			// update local rows with changes
+			self.rows.forEach( row => {
+				if (row.path in overrides) row.value = overrides[row.path];
+			} );
 			
 			// update local client config
 			for (var key in overrides) {
