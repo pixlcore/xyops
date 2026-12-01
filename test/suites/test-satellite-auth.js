@@ -3,6 +3,7 @@ const Tools = require('pixl-tools');
 const Communication = require('../../lib/comm.js');
 const FileManagement = require('../../lib/api/file.js');
 const Jobs = require('../../lib/api/jobs.js');
+const API = require('../../lib/api.js');
 
 // Exercise the actual authentication handlers with isolated cluster state.
 // These fixtures never connect to a live worker or alter a running job.
@@ -38,6 +39,7 @@ function createSocket() {
 async function callJobAPI(method, params, use_api_key) {
 	// Stub the session lookup so the test explicitly selects token or API key auth.
 	var handler = {
+		requirePost: API.prototype.requirePost,
 		config: { get: function() { return secret_key; } },
 		servers: { [server_id]: {} },
 		requireMaster: function() { return true; },
@@ -63,6 +65,7 @@ async function callJobAPI(method, params, use_api_key) {
 		}
 	};
 	var args = {
+		request: { method: 'POST' },
 		params: { id: job_id, job: { complete: true }, ...params },
 		files: { file1: { path: 'test/fixtures/rgb-ramp.png', name: 'rgb-ramp.png', size: 1 } }
 	};

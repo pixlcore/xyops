@@ -4,6 +4,32 @@ const fs = require('node:fs');
 const { Writable } = require('node:stream');
 const Tools = require('pixl-tools');
 const Admin = require('../../lib/api/admin.js');
+const API = require('../../lib/api.js');
+
+// Keep the download and read-only exceptions out of this list.  Token creation,
+// test jobs, email, and broadcasts still require POST, PUT, or DELETE.
+var write_endpoints = [
+	'update_global_state',
+	'test_internal_job',
+	'bulk_search_delete_jobs',
+	'bulk_search_delete_tickets',
+	'bulk_search_delete',
+	'admin_run_maintenance',
+	'admin_run_optimization',
+	'admin_reset_daily_stats',
+	'admin_reset_job_rate_limits',
+	'get_transfer_token',
+	'admin_rotate_secret_key',
+	'admin_import_data',
+	'admin_delete_data',
+	'admin_upgrade_workers',
+	'admin_upgrade_masters',
+	'admin_logout_all',
+	'admin_send_test_email',
+	'send_email',
+	'admin_broadcast_message',
+	'admin_multi_update_all'
+];
 
 // Run the bulk exporter against a small, synchronous mock.  This gives us a
 // deterministic way to close the response between two top-level export items.
@@ -129,6 +155,123 @@ async function waitForJobGone(ctx, matcher, opts = {}) {
 }
 
 exports.tests = [
+	
+	async function test_admin_mutations_require_write_methods(test) {
+		// Check real HTTP routing for authenticated requests, including legacy URLs.
+		// Empty GETs previously could start destructive bulk jobs or maintenance.
+		for (var endpoint of write_endpoints) {
+			for (var suffix of [ '', '/v1' ]) {
+				for (var method of [ 'GET', 'HEAD', 'PATCH' ]) {
+					var { resp, data } = await this.request.request(this.api_url + '/app/' + endpoint + suffix, { method });
+					assert.equal(resp.statusCode, 405, endpoint + ' rejects ' + method + suffix);
+					assert.equal(resp.headers.allow, 'POST, PUT, DELETE', 'advertises the allowed write methods');
+					if (method != 'HEAD') {
+						assert.equal(JSON.parse(data.toString()).code, 'api', 'method failure is not a session failure');
+					}
+				}
+			}
+		}
+	},
+	
+	async function test_admin_mutations_require_csrf(test) {
+		// Use the real CSRF-enabled session loader with isolated storage.  Supply
+		// valid inputs so each handler reaches authentication, not a validation error.
+		var endpoint_params = {
+			bulk_search_delete: { index: 'jobs', query: '*' },
+			admin_rotate_secret_key: { password: 'test-password' },
+			admin_delete_data: { items: [{ type: 'list', key: 'global/tags' }] },
+			admin_upgrade_workers: { release: 'latest', stagger: 0, targets: ['test-server'] },
+			admin_upgrade_masters: { release: 'latest', stagger: 0, targets: ['test-conductor'] },
+			admin_logout_all: { username: 'tester' },
+			admin_send_test_email: { to: 'test@example.com' },
+			send_email: { to: 'test@example.com', subject: 'Test', body: 'Test' },
+			admin_broadcast_message: { type: 'info', message: 'Test' },
+			admin_multi_update_all: { list: 'tags', update: { enabled: false } }
+		};
+		for (var method of [ 'POST', 'PUT', 'DELETE' ]) {
+			for (var endpoint of write_endpoints) {
+				for (var token of [ null, 'wrong-token' ]) {
+					var api = new API();
+					Object.assign(api, {
+						master: true,
+						config: { getPath: key => (key == 'ui.list_list') ? [{ id: 'tags' }] : false },
+						usermgr: { config: { get: () => true } },
+						api: { logError() {} },
+						logError() {},
+						storage: {
+							get(key, callback) {
+								assert.equal(key, 'sessions/test-session', 'CSRF failure stops before loading the user');
+								callback(null, { username: 'tester', csrf_token: 'test-csrf-token' });
+							}
+						}
+					});
+					
+					// This upload fixture is validated but never opened or written.
+					var args = {
+						request: { method: method, headers: token ? { 'x-csrf-token': token } : {} },
+						cookies: { session_id: 'test-session' },
+						params: Tools.copyHash(endpoint_params[endpoint] || {}, true),
+						query: {},
+						files: { file: { path: 'not-opened.txt', name: 'test.txt', size: 1 } }
+					};
+					var response = await new Promise(resolve => api['api_' + endpoint](args, resolve));
+					assert.equal(response.code, 'session', endpoint + ' rejects a missing or invalid CSRF token with ' + method);
+				}
+			}
+		}
+	},
+	
+	async function test_admin_write_method_compatibility(test) {
+		// Exercise real JSON body parsing and authentication for all allowed methods.
+		// Use an isolated state key and API key so no existing settings are changed.
+		var state_key = 'unit_test_write_methods';
+		var had_value = state_key in this.xy.state;
+		var saved_value = this.xy.getState(state_key);
+		var api_key_id = null;
+		
+		try {
+			var { data: key_data } = await this.request.json(this.api_url + '/app/create_api_key/v1', {
+				title: 'Write Method Compatibility Test',
+				active: true,
+				privileges: { update_state: true }
+			});
+			assert.equal(key_data.code, 0, 'created isolated API key');
+			api_key_id = key_data.api_key.id;
+			
+			for (var use_api_key of [ false, true ]) {
+				for (var method of [ 'POST', 'PUT', 'DELETE' ]) {
+					var value = method + (use_api_key ? '-api-key' : '-session');
+					var headers = use_api_key ? { 'X-Session-ID': '', Cookie: '', 'X-API-Key': key_data.plain_key } : {};
+					var { data } = await this.request.json(this.api_url + '/app/update_global_state/v1', {
+						[state_key]: value
+					}, { method, headers });
+					assert.equal(data.code, 0, value + ' succeeds');
+					assert.equal(this.xy.getState(state_key), value, value + ' parses and applies the JSON body');
+				}
+			}
+		}
+		finally {
+			if (!had_value) this.xy.deleteState(state_key);
+			else this.xy.putState(state_key, saved_value);
+			
+			if (api_key_id) {
+				var { data: deleted } = await this.request.json(this.api_url + '/app/delete_api_key/v1', { id: api_key_id });
+				assert.equal(deleted.code, 0, 'removed isolated API key');
+			}
+		}
+	},
+	
+	async function test_admin_read_only_gets(test) {
+		// Preserve the UI's authenticated reads and the standalone terminal page.
+		for (var endpoint of [ 'get_servers', 'get_global_state', 'get_internal_jobs', 'admin_stats' ]) {
+			var { resp, data } = await this.request.get(this.api_url + '/app/' + endpoint + '/v1');
+			assert.equal(resp.statusCode, 200, endpoint + ' accepts GET');
+			assert.equal(JSON.parse(data.toString()).code, 0, endpoint + ' returns its normal response');
+		}
+		var result = await this.request.get(this.api_url + '/app/term?server=satunit1');
+		assert.equal(result.resp.statusCode, 200, 'terminal page accepts GET');
+		assert.match(result.data.toString(), /Terminal\.class\.js/, 'terminal page contains its UI script');
+	},
 
   async function test_admin_get_servers(test) {
     // get live snapshot of servers and conductor peers

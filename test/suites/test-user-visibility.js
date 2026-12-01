@@ -199,7 +199,7 @@ exports.tests = [
 		
 		// Settings use their own save and broadcast path instead of afterUserChange.
 		var response = await new Promise( resolve => {
-			engine.api_user_settings({ params: { full_name: 'Updated Target' } }, resolve);
+			engine.api_user_settings({ request: { method: 'POST' }, params: { full_name: 'Updated Target' } }, resolve);
 		} );
 		assert.equal(response.code, 0);
 		assert.equal(users[0].full_name, 'Updated Target');

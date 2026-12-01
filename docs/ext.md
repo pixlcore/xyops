@@ -280,7 +280,7 @@ handleRequest(args, callback) {
 }
 ```
 
-For an endpoint available to non-administrators, call `this.xy.requireValidUser(session, user, callback)` and apply the privileges and resource restrictions appropriate to the operation.  Loading a session alone does not perform all of those checks.  Validate incoming parameters as well, and use POST for operations that change data.  Session-based POST requests must also satisfy xyOps CSRF validation.
+For an endpoint available to non-administrators, call `this.xy.requireValidUser(session, user, callback)` and apply the privileges and resource restrictions appropriate to the operation.  Loading a session alone does not perform all of those checks.  Validate incoming parameters as well.  For operations that change data, call `this.xy.requirePost(args, callback)` before loading the session, and return if it returns false.  This helper accepts POST, PUT, or DELETE and rejects other methods.  Session-based requests using any of these three methods must also satisfy the configured xyOps CSRF validation.
 
 For requiring specific privileges, check `this.xy.requirePrivilege(PRIV_ID, callback)`, and return if false.  Grab an ID from the [official privilege list](privileges.md).
 

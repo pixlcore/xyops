@@ -122,7 +122,7 @@ function createParamAPIFixture(type = 'event', admin = false) {
 		api, event, jobs, writes, user,
 		invoke(method, params = {}, query = {}) {
 			var response = null;
-			api['api_' + method]({ params, query, ips: ['127.0.0.1'], request: { url: '/api/app/' + method + '/v1', headers: {} } }, function(data) { response = data; });
+			api['api_' + method]({ params, query, ips: ['127.0.0.1'], request: { method: 'POST', url: '/api/app/' + method + '/v1', headers: {} } }, function(data) { response = data; });
 			assert.ok(response, method + ' handler responded');
 			return response;
 		}
