@@ -1,5 +1,33 @@
 # xyOps Changelog
 
+## Version v1.1.20
+
+> December 1, 2026
+
+- [`ba58f477`](https://github.com/pixlcore/xyops/commit/ba58f47787bdcbad6abcc682ace8ad33e60d03fc): Version 1.1.20
+- [`2ccc5620`](https://github.com/pixlcore/xyops/commit/2ccc56202655b57bcaa421a1efa48abd459535f3): Fix: Harden run_event inputs and job overrides with allowlists
+- [`7ca6d218`](https://github.com/pixlcore/xyops/commit/7ca6d218aaa9f0af618974bfe61c877abb2164dc): Fix: Harden JEXL helpers with explicit prototype calls and regression tests
+- [`06a82763`](https://github.com/pixlcore/xyops/commit/06a82763a194b11033e2e809f9e0a6db033f6ab2): Fix: Reject unsafe job input filenames, including path separators, empty names, dot references, and NUL bytes
+- [`795968b5`](https://github.com/pixlcore/xyops/commit/795968b5e425d8e63050e579a5a0885d5003fcfd): Dep: Bump ws to v7.5.14 for vuln fix.
+- [`e3529239`](https://github.com/pixlcore/xyops/commit/e3529239da279038e2d57ba6cf02af47fab68107): Fix: Prevent a user from self-updating their own categories or groups via user/update API.
+- [`fa46534b`](https://github.com/pixlcore/xyops/commit/fa46534b1ecc3212bfd27f57c7dc0eced5550432): Fix: Require POST, PUT, or DELETE for state-changing APIs
+- [`e768913e`](https://github.com/pixlcore/xyops/commit/e768913ef1191a1974c48c2fc3105911640f8fd8): Dep: Bump pixl-tools to v2.0.10 for MATCH_BAD_ANY utility regex.
+- [`225256a1`](https://github.com/pixlcore/xyops/commit/225256a1e52037cce1ffea6f53dc5a456cb2a7ae): Feature: Add conductor peer auth v2 with backward-compatible rollout
+- [`e43e526c`](https://github.com/pixlcore/xyops/commit/e43e526c7ab4412ce3b944d499923f063e8ae84f): Fix: Docker: Allow environment variable to override initial secret key for automated tests.
+- [`3c8a8370`](https://github.com/pixlcore/xyops/commit/3c8a8370b6f13306538bbc8249b44821bf44f392): Fix: Improve param validation in macro utility functions.
+- [`771c4b95`](https://github.com/pixlcore/xyops/commit/771c4b954fca0c907327b72d07fb3afb08e116cc): Fix: Disallow macro substitution on magic params.
+- [`22510eeb`](https://github.com/pixlcore/xyops/commit/22510eeb5d19a30409cb39b37485e6f11d18f0f6): Feature: Add multiple dynamic user content sections to job output
+- [`97a010b7`](https://github.com/pixlcore/xyops/commit/97a010b78dc30223056ac70b4bc7d590d3ba7f33): Doc: Clarify behavior around job completion and job.final flag.  Fixes #508
+- [`f578c7b3`](https://github.com/pixlcore/xyops/commit/f578c7b3e8c3acceb1d1fdd3489016198435745b): Feature: Show marketplace release notes during installation and upgrades
+- [`d59f954f`](https://github.com/pixlcore/xyops/commit/d59f954f38fc43e05a8880597e6fa92ae3814761): Feature: Show hint for file upload and download via xysend in terminal welcome banner.
+- [`78b467a5`](https://github.com/pixlcore/xyops/commit/78b467a5a32df233f20cd968b995b851c57d357f): Dep: Bump pixl-request to v2.6.15 for multipart upload retry/redirect fix.
+- [`b4a19754`](https://github.com/pixlcore/xyops/commit/b4a19754bc87dd6a06b2eeb47c34a823bb11b774): Fix: Filter undeclared parameters in event and resume APIs
+- [`2a947ded`](https://github.com/pixlcore/xyops/commit/2a947ded16abeae68be18ae6235d584b05659fad): Feature: Terminals: Preliminary support for sending files from the remote server to the client machine.
+- [`23f8d634`](https://github.com/pixlcore/xyops/commit/23f8d63461935448f9648f01a8483b819571db82): Fix: Marketplace page was limiting the search results to 50.  Fixes #507
+- [`6414baf7`](https://github.com/pixlcore/xyops/commit/6414baf7a7ac1825c2a8d7357eccb5cb0a419f2d): Fix: Quote curl URLs and sanitize release tarball URLs in the installer script.
+- [`b947cfcf`](https://github.com/pixlcore/xyops/commit/b947cfcfac5c240f60bf2c4ac0c04fa69d9c30af): Fix: Process custom job content only when redraw token changes
+- [`423120cb`](https://github.com/pixlcore/xyops/commit/423120cb5cfa614504b8cd81b2117c985f9b3bd8): Fix: Cosmetic: Prevent "undefined" file format from showing in bulk import markdown reports.
+
 ## Version v1.1.19
 
 > November 26, 2026
