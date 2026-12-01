@@ -161,6 +161,98 @@ function createWorkflowNodeValidationFixture(type, fields) {
 
 exports.tests = [
 
+	async function test_api_run_event_filters_job_output_and_runtime_keys(test) {
+		// Exercise all request formats, including arbitrary future job properties.
+		// Ordinary plugin params and input data may still use these same names.
+		var blocked = {
+			files: ['/private/example.txt'], update_event: { enabled: false }, delete_event: true, push: { actions: [] },
+			data: { injected: true }, serverData: { injected: true }, html: { content: '<b>unsanitized</b>' },
+			sections: [{ id: 'injected', type: 'html', content: '<b>unsanitized</b>' }],
+			state: 'complete', complete: true, final: true, code: 1, retry_count: 99, activity: [],
+			command: 'untrusted', env: { PATH: 'untrusted' }, magic: { injected: true }, future_job_property: 'untrusted'
+		};
+		for (var transport of ['post', 'query', 'json', 'legacy', 'saved']) {
+			var fixture = createParamAPIFixture();
+			fixture.api.plugins[0].params.push({ id: 'files' });
+			var params = { id: fixture.event.id, params: { files: 'ordinary plugin parameter' }, input: { data: { files: 'ordinary input' } } };
+			var query = {};
+			if (transport == 'post') Object.assign(params, Tools.copyHash(blocked, true));
+			else if (transport == 'query') query = Tools.copyHash(blocked, true);
+			else if (transport == 'json') params.json = JSON.stringify(blocked);
+			else if (transport == 'saved') Object.assign(fixture.event, Tools.copyHash(blocked, true));
+			else Object.keys(blocked).forEach(function(key) { query[key + '/injected'] = 'untrusted'; });
+			
+			assert.equal(fixture.invoke('run_event', params, query).code, 0, transport + ' succeeds');
+			var job = fixture.jobs[0];
+			for (var key of Object.keys(blocked)) {
+				assert.ok(!Object.hasOwn(job, key), transport + ': ' + key + ' cannot enter the job');
+			}
+			assert.equal(job.params.files, 'ordinary plugin parameter', 'declared params are preserved');
+			assert.equal(job.input.data.files, 'ordinary input', 'input data is preserved');
+		}
+	},
+	
+	async function test_api_run_event_preserves_unsaved_event_tests(test) {
+		// Match the UI: submit the full edited Event record with test controls,
+		// without saving it. Keep the existing category/type/field restrictions.
+		for (var type of ['event', 'workflow']) {
+			var fixture = createParamAPIFixture(type, true);
+			fixture.event.enabled = false;
+			fixture.event.triggers = [];
+			fixture.api.tags = [{ id: 'test_tag' }];
+			fixture.api.plugins.push({ id: 'edited_plugin', params: [{ id: 'script' }] });
+			var original = Tools.copyHash(fixture.event, true);
+			var edits = {
+				title: 'Unsaved title', enabled: true, icon: 'test-tube', notes: 'Unsaved notes',
+				tags: ['test_tag'], targets: ['edited_target'], expression: 'true', algo: 'least_cpu',
+				limits: [{ type: 'time', enabled: true, duration: 10 }], actions: [],
+				triggers: [{ id: 'edited_manual', type: 'manual', enabled: true }],
+				test: true, test_actions: true, test_limits: false, test_conditions: ['success'],
+				input: { data: { message: 'test input' } }, workflowData: { shared: 'test data' },
+				label: 'Test', priority: true, now: 1234567890, tickets: ['test_ticket'],
+				invisible: true, ephemeral: true, post_data: { raw: 'test data' }
+			};
+			if (type == 'event') Object.assign(edits, { plugin: 'edited_plugin', params: { script: 'unsaved script' } });
+			else Object.assign(edits, { workflow: { nodes: [], connections: [], start: 'edited_manual' }, opts: ['isolate_files'], bubble: 'leaf' });
+			var params = Object.assign(Tools.copyHash(fixture.event, true), Tools.copyHash(edits, true), {
+				created: 123, modified: 456, revision: 7, username: 'untrusted'
+			});
+			
+			assert.equal(fixture.invoke('run_event', params).code, 0, type + ' unsaved test succeeds');
+			var job = fixture.jobs[0];
+			for (var key of Object.keys(edits)) {
+				if (key != 'params') assert.deepEqual(job[key], edits[key], type + ': unsaved ' + key + ' survives');
+			}
+			if (type == 'event') assert.equal(job.params.script, 'unsaved script', 'unsaved plugin params survive');
+			assert.equal(job.category, original.category, 'saved category is retained');
+			assert.equal(job.type, original.type, 'saved type is retained');
+			assert.deepEqual(job.fields, original.fields, 'saved field declarations are retained');
+			assert.equal(job.username, fixture.user.username, 'caller identity is authoritative');
+			assert.equal(job.source, 'user', 'source is assigned after filtering');
+			assert.equal(job.revision, 7, 'Event metadata is accepted');
+			assert.deepEqual(fixture.event, original, 'unsaved test does not modify the saved Event');
+		}
+	},
+	
+	async function test_api_job_overrides_allow_only_documented_retargeting(test) {
+		// Unknown prefixed names must fail even if declared, empty, or not yet
+		// recognized by the engine. Ordinary params are not part of this namespace.
+		var fixture = createParamAPIFixture();
+		for (var key of ['files', 'targets', 'ordinary_param']) {
+			assert.equal(fixture.api.isReservedJobOverrideKey(key), false, key + ' is an ordinary name');
+		}
+		for (var key of ['_xy_override_targets', '_xy_override_algo', '_xy_override_expression']) {
+			assert.equal(fixture.api.isReservedJobOverrideKey(key), false, key + ' is documented');
+			assert.equal(fixture.api.requireValidJobOverrides({ [key]: '' }, 'Test', function() {}), true, 'empty retargeting is allowed');
+		}
+		for (var key of ['_xy_override_files', '_xy_override_update_event', '_xy_override_delete_event', '_xy_override_push', '_xy_override_state', '_xy_override_future', '_xy_override_', '_xy_override_targets.extra']) {
+			assert.equal(fixture.api.isReservedJobOverrideKey(key), true, key + ' is reserved');
+			var response = fixture.invoke('run_event', { id: fixture.event.id, params: { [key]: '' } });
+			assert.equal(response.code, 'api', key + ' is rejected before declaration filtering');
+		}
+		assert.equal(fixture.jobs.length, 0, 'reserved overrides never reach launch');
+	},
+	
 	async function test_api_run_event_filters_undeclared_params(test) {
 		// Filter after unpacking every supported transport, using saved Event
 		// declarations rather than a caller's attempted replacement fields.

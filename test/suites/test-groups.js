@@ -189,12 +189,12 @@ exports.tests = [
 			event_id = created.data.event.id;
 			
 			// Hold one job on the conductor so live target updates can be checked
-			// before any dispatch. The administrator creates this delayed fixture.
-			let delayed = await this.request.json( this.api_url + '/app/run_event/v1', {
-				id: event_id, state: 'start_delay', until: Tools.timeNow() + 60
-			});
-			assert.equal( delayed.data.code, 0, "created delayed job fixture" );
-			job_id = delayed.data.id;
+			// before any dispatch. Runtime state cannot be supplied via run_event,
+			// so create this delayed fixture using the internal launcher.
+			job_id = await new Promise( (resolve, reject) => this.xy.launchJob({
+				...Tools.copyHash(event, true), id: event_id, source: 'user', username: 'admin',
+				state: 'start_delay', until: Tools.timeNow() + 60
+			}, function(err, id) { if (err) reject(err); else resolve(id); }) );
 			assert.equal( this.xy.activeJobs[job_id].state, 'start_delay', "fixture remains on the conductor before dispatch" );
 			var original_params = Tools.copyHash(this.xy.activeJobs[job_id].params, true);
 			
