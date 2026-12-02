@@ -43,6 +43,8 @@ These checks also apply to manual event runs and active-job updates, including s
 
 Restrictions include those inherited from Roles. Administrators bypass these access restrictions, and accounts without category or group limits retain access to all action targets. See [Privileges](privileges.md) for the privileges required by each operation.
 
+The Store Bucket action additionally requires `edit_buckets`, even for accounts without category or group limits. Users and API Keys without this privilege cannot create, edit, run, resume, or skip delays on jobs or workflows containing Store Bucket actions, including events configured by an administrator. This check includes disabled actions, disconnected workflow nodes, inherited category and universal defaults, and actions in referenced events or nested workflows. Category action updates also require this privilege when their effective action list contains Store Bucket.
+
 ## Action Conditions
 
 Each action has a `condition` selecting when it runs.
@@ -503,6 +505,8 @@ Example (job critical):
 ### Store Bucket
 
 Store job data and/or files into a storage bucket. You can control whether to sync data, files, or both, and filter which files are included via a glob pattern. Bucket limits (max file size, max files per bucket) apply.
+
+Requires the `edit_buckets` privilege. See [Access to Action Targets](#access-to-action-targets) for how this applies to events, workflows, and inherited actions.
 
 Parameters:
 

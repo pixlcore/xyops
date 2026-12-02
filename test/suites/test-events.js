@@ -322,6 +322,133 @@ exports.tests = [
 		}
 	},
 	
+	async function test_api_store_bucket_privilege(test) {
+		// Exercise each authenticated write/run path with supplied, saved and
+		// inherited actions. Unrestricted users must pass the same bucket check.
+		for (var method of ['create_event', 'update_event', 'run_event', 'update_active_job']) {
+			for (var type of ['event', 'workflow']) {
+				for (var source of ['supplied', 'saved', 'category', 'universal']) {
+					for (var limited of [true, false]) {
+						for (var enabled of [true, false]) {
+							var f = createActionAPIFixture(type);
+							if (!limited) f.user.categories = f.user.groups = [];
+							f.api.buckets = [{ id: 'test_bucket' }];
+							var action = { type: 'store', bucket_id: 'test_bucket', bucket_sync: 'data_and_files', condition: 'complete', enabled };
+							var definition = (type == 'workflow') ? { workflow: actionWorkflow(action) } : { actions: [action] };
+							var params = (method == 'create_event') ? Object.assign(Tools.copyHash(f.event, true), { id: 'new_store_event' }) : { id: f.event.id };
+							if (source == 'supplied') Object.assign(params, definition);
+							else if (source == 'saved') {
+								Object.assign(f.event, definition);
+								Object.assign(f.api.activeJobs[f.event.id], Tools.copyHash(definition, true));
+								if (method == 'create_event') Object.assign(params, definition);
+							}
+							else if (source == 'category') f.api.categories[0].actions = [action];
+							else {
+								var getPath = f.api.config.getPath;
+								f.api.config.getPath = path => path == 'job_universal_actions.' + ((type == 'workflow') ? 'workflow' : 'default') ? [action] : getPath(path);
+							}
+							var label = [method, type, source, limited, enabled].join('/');
+							var before = Tools.copyHash(f.api.activeJobs, true);
+							var response = f.invoke(method, Tools.copyHash(params, true));
+							assert.equal(response.code, 'access', label + ': bucket write denied');
+							assert.match(response.description, /edit_buckets/, label + ': required privilege identified');
+							assert.equal(f.writes.length + f.jobs.length, 0, label + ': no write or launch');
+							assert.deepEqual(f.api.activeJobs, before, label + ': live job unchanged');
+							
+							// Role-granted privileges use the same path as direct privileges.
+							f.api.roles = [{ id: 'bucket_writer', enabled: true, privileges: { edit_buckets: true } }];
+							f.user.roles = ['bucket_writer'];
+							assert.equal(f.invoke(method, Tools.copyHash(params, true)).code, 0, label + ': role grants bucket write access');
+						}
+					}
+				}
+			}
+		}
+	},
+	
+	async function test_api_store_bucket_nested_privilege(test) {
+		// Follow cycles, nested workflows, channels and ad-hoc job defaults.
+		// API Keys also need edit_buckets even without category or group limits.
+		for (var route of ['event_action', 'workflow_action', 'event_node', 'channel', 'job_node']) {
+			var f = createActionAPIFixture('workflow');
+			f.user.categories = f.user.groups = [];
+			Object.assign(f.user, { key: 'test_key', title: 'Test API Key' });
+			var action = { type: 'store', bucket_id: 'test_bucket', bucket_sync: 'data', condition: 'complete', enabled: false };
+			f.target.actions = [runEventAction(f.target.id)];
+			f.target.type = 'workflow';
+			f.target.workflow = actionWorkflow(action);
+			f.api.channels = [{ id: 'test_channel', run_event: f.target.id }];
+			var actions = (route == 'event_action') ? [runEventAction()] : [];
+			var workflow = (route == 'workflow_action') ? actionWorkflow(runEventAction()) :
+				(route == 'channel') ? actionWorkflow({ type: 'channel', channel_id: 'test_channel' }) :
+				(route == 'event_node') ? { nodes: [{ type: 'event', data: { event: f.target.id } }] } :
+				(route == 'job_node') ? { nodes: [{ type: 'job', data: { category: 'param_cat' } }] } : null;
+			if (route == 'job_node') f.api.categories[0].actions = [action];
+			var response;
+			assert.equal(f.api.requireWorkflowPrivileges(f.user, workflow, actions, data => { response = data; }), false, route + ': nested store denied');
+			assert.match(response.description, /API Key.*edit_buckets/, route + ': API Key privilege identified');
+			f.user.privileges.edit_buckets = true;
+			assert.equal(f.api.requireWorkflowPrivileges(f.user, workflow, actions, assert.fail), true, route + ': direct privilege allowed');
+			delete f.user.privileges.edit_buckets;
+			f.user.privileges.admin = true;
+			assert.equal(f.api.requireWorkflowPrivileges(f.user, workflow, actions, assert.fail), true, route + ': admin allowed');
+		}
+		
+		// Fetch Bucket remains readable without bucket write access.
+		var f = createActionAPIFixture();
+		f.api.buckets = [{ id: 'test_bucket' }];
+		assert.equal(f.invoke('run_event', { id: f.event.id, actions: [{ type: 'fetch', bucket_id: 'test_bucket', bucket_sync: 'files', condition: 'start', enabled: true }] }).code, 0, 'Fetch Bucket does not require edit_buckets');
+	},
+	
+	async function test_api_store_bucket_category_privilege(test) {
+		// Category writes share the same authorization, including sparse and bulk
+		// updates that omit actions but retain a saved Store Bucket action.
+		for (var method of ['create_category', 'update_category', 'multi_update_category']) {
+			for (var supplied of [true, false]) {
+				if ((method == 'create_category') && !supplied) continue;
+				var f = createActionAPIFixture();
+				f.user.categories = f.user.groups = [];
+				Object.assign(f.user.privileges, { create_categories: true, edit_categories: true });
+				f.api.buckets = [{ id: 'test_bucket' }];
+				f.api.doUserBroadcastAllCategories = function() {};
+				f.api.storage.listEachPageUpdate = (key, iterate, callback) => iterate(f.api.categories, callback);
+				f.api.storage.listGet = (key, offset, limit, callback) => callback(null, f.api.categories);
+				var action = { type: 'store', bucket_id: 'test_bucket', bucket_sync: 'files', condition: 'complete', enabled: true };
+				var params = { id: (method == 'create_category') ? 'new_cat' : 'param_cat', title: 'Bucket Category' };
+				if (supplied) params.actions = [action];
+				else f.api.categories[0].actions = [action];
+				if (method == 'multi_update_category') params = { items: [params] };
+				assert.equal(f.invoke(method, Tools.copyHash(params, true)).code, 'access', method + ': category store denied');
+				assert.equal(f.writes.length, 0, 'denied category was not saved');
+				f.user.privileges.edit_buckets = true;
+				assert.equal(f.invoke(method, Tools.copyHash(params, true)).code, 0, method + ': category store allowed with privilege');
+			}
+		}
+	},
+	
+	async function test_api_store_bucket_resume_privilege(test) {
+		// Resuming a suspension or skipping a delay can release pending writes.
+		// Check saved actions on ordinary jobs and action nodes on workflows.
+		for (var method of ['resume_job', 'job_skip_delay']) {
+			for (var type of ['event', 'workflow']) {
+				var f = createActionAPIFixture(type);
+				f.user.categories = f.user.groups = [];
+				var job = f.api.activeJobs[f.event.id];
+				var action = { type: 'store', bucket_id: 'test_bucket', bucket_sync: 'data', condition: 'complete', enabled: true };
+				Object.assign(job, { suspended: true, until: Tools.timeNow() + 600, actions: [{ type: 'suspend', active: true, date: Tools.timeNow(true) }] });
+				if (type == 'workflow') job.workflow = actionWorkflow(action);
+				else job.actions.push(action);
+				f.api.jobDetails = { [job.id]: {} };
+				f.api.appendMetaLog = function() {};
+				var before = Tools.copyHash(job, true);
+				assert.equal(f.invoke(method, { id: job.id }).code, 'access', method + '/' + type + ': store denied');
+				assert.deepEqual(job, before, 'denied job is unchanged');
+				f.user.privileges.edit_buckets = true;
+				assert.equal(f.invoke(method, { id: job.id }).code, 0, method + '/' + type + ': store allowed with privilege');
+			}
+		}
+	},
+	
 	async function test_api_event_action_target_access(test) {
 		// Both category and group restrictions apply independently.  Mixed targets
 		// must require every group, including a foreign group after an allowed one.

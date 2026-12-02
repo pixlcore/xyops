@@ -276,6 +276,7 @@ exports.tests = [
 			const loaded = [];
 			const api = Object.assign(new API(), {
 				events, storage: { concurrency: 2 }, getComputedUser(user) { return user; },
+				config: { getPath() { return []; } }, // no universal job actions in this fixture
 				unbase: { get(index, id, callback) {
 					loaded.push(id);
 					setImmediate(() => callback(null, records[id]));
