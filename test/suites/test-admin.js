@@ -51,6 +51,8 @@ function runMockAdminExport(opts) {
 		response.writeHead = function() {};
 		
 		admin.requireMaster = function() { return true; };
+		// Use the real boundary validator in this isolated exporter fixture too.
+		admin.requireSimpleSearchQuery = API.prototype.requireSimpleSearchQuery;
 		admin.loadSession = function(args, callback) {
 			callback(null, { id: 'session' }, { username: 'admin' });
 		};

@@ -196,7 +196,7 @@ To find messages that contain any of a set of words (known as an "OR" match), se
 campaign | memory | performance
 ```
 
-This would find tickets that contain **any** of the specified words.  Note that you cannot combine an OR and an AND search in the same search query, so it's either one or the other (unless you use [PxQL](https://github.com/jhuckaby/pixl-server-storage/blob/master/docs/Indexer.md#pxql-queries)).
+This would find tickets that contain **any** of the specified words.  You can also combine an OR list within one field with AND conditions on other fields, as shown below.
 
 ### Search Options
 
@@ -229,8 +229,6 @@ If you specify multiple fields, they are matched using logical AND.  You can, ho
 ```
 status:open|closed tags:important
 ```
-
-If you need more complex queries, consider using [PxQL](https://github.com/jhuckaby/pixl-server-storage/blob/master/docs/Indexer.md#pxql-queries) syntax, which is fully supported.
 
 ### Search Examples
 
