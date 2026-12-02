@@ -62,6 +62,10 @@ Categories can carry default job actions and resource limits that apply to all e
 - API: list, fetch, create, update, reorder, delete -- see [API: Categories](api.md#categories).
 - Privileges: [create_categories](privileges.md#create_categories), [edit_categories](privileges.md#edit_categories), [delete_categories](privileges.md#delete_categories).
 
+Category- or group-limited accounts can manage categories within their permitted scope. Creating or updating a category, including bulk updates, validates its effective default actions using the [action-target access checks](actions.md#access-to-action-targets). This covers direct `run_event` actions, events launched through notification channels, nested workflows, and replayed jobs. Partial updates also check existing actions when the request omits `actions`.
+
+Inherited category actions are checked when saving or manually running an event or workflow, and when updating an active job.
+
 ## API Quick Reference
 
 - `GET /api/app/get_categories/v1`: list all categories.

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const Tools = require('pixl-tools');
+const API = require('../../lib/api.js');
 
 // helper: sleep
 async function sleep(ms) {
@@ -37,6 +38,46 @@ async function waitForAlertsDatabase(ctx, opts = {}) {
 }
 
 exports.tests = [
+	
+	async function test_api_alert_and_channel_management_requires_unrestricted_user(test) {
+		// Exercise each real handler with its normal privilege granted, so only
+		// category/group restrictions (including inherited roles) cause denial.
+		var api = new API();
+		var user;
+		api.master = true;
+		api.api = { logError() {} };
+		api.roles = [
+			{ id: 'category_role', enabled: true, categories: ['limited_cat'] },
+			{ id: 'group_role', enabled: true, groups: ['limited_group'] },
+			{ id: 'admin_role', enabled: true, privileges: { admin: true } }
+		];
+		api.loadSession = (args, callback) => callback(null, { username: 'alert_editor' }, user);
+		
+		for (var restriction of ['category', 'group', 'both', 'category_role', 'group_role']) {
+			user = { username: 'alert_editor', active: true, categories: [], groups: [], roles: [],
+				privileges: { create_alerts: true, edit_alerts: true, delete_alerts: true, edit_tickets: true, create_channels: true, edit_channels: true, delete_channels: true } };
+			if (restriction == 'category' || restriction == 'both') user.categories = ['limited_cat'];
+			if (restriction == 'group' || restriction == 'both') user.groups = ['limited_group'];
+			if (restriction.endsWith('_role')) user.roles = [restriction];
+			
+			for (var method of ['create_alert', 'update_alert', 'test_alert', 'delete_alert', 'manage_alert_invocation_tickets', 'delete_alert_invocation', 'create_channel', 'update_channel', 'delete_channel']) {
+				var params = (method == 'manage_alert_invocation_tickets') ? { id: 'test_alert', tickets: [] } :
+					{ id: 'test_alert', title: 'Test Alert', server: 'test_server', expression: 'true', message: 'Test message' };
+				var response;
+				api['api_' + method]({ params, request: { method: 'POST' } }, data => { response = data; });
+				assert.equal(response.code, 'access', method + '/' + restriction + ': limited account denied');
+			}
+		}
+		
+		// Unrestricted users and direct or role-based admins retain access.
+		for (var account of [
+			{ privileges: {} },
+			{ privileges: { admin: true }, categories: ['limited_cat'], groups: ['limited_group'] },
+			{ roles: ['admin_role'], categories: ['limited_cat'], groups: ['limited_group'] }
+		]) {
+			assert.equal(api.requireUnrestrictedUser(account, () => assert.fail('Expected unrestricted access')), true);
+		}
+	},
 	
 	async function test_api_get_alerts(test) {
 		// get all alerts

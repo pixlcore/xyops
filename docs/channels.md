@@ -32,6 +32,10 @@ Managing channels requires account privileges:
 - `edit_channels`: Edit existing channels.
 - `delete_channels`: Delete channels.
 
+Creating, editing, or deleting channels also requires an account without category or server-group restrictions. This applies to Users and API Keys, including restrictions inherited from Roles. Administrators bypass these restrictions. Listing and reading channels remain available with a valid session or API Key.
+
+Limited accounts can still reference channels in event, workflow, or category actions. If a channel launches an event, the account must pass the [action-target access checks](actions.md#access-to-action-targets) for that event and its nested references.
+
 See [Privileges](privileges.md) for details on assigning privileges or roles.
 
 ## What Channels Can Do

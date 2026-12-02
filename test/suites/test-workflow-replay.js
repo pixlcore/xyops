@@ -281,7 +281,7 @@ exports.tests = [
 				} }
 			});
 			const user = { privileges: {}, categories: ['allowed'], groups: ['allowed_group'] };
-			const error = await new Promise(resolve => api.verifyDeepWorkflowAccess(user, workflow, resolve));
+			const error = await new Promise(resolve => api.verifyDeepWorkflowAccess(user, workflow, null, resolve));
 			assert.deepEqual(loaded.sort(), ['a', 'b', 'c'], 'loads each unique replay, even through a workflow cycle');
 			if (denied) assert.match(error && error.message, /privileges.*replayed jobs/, 'rejects inaccessible ' + denied + ' replay');
 			else assert.ok(!error, 'all replayed jobs are accessible');

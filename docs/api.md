@@ -72,6 +72,8 @@ Example error response:
 
 Alert APIs manage alert definitions. Use these endpoints to list, fetch, create, update, and delete alerts that evaluate monitor data and trigger actions (email, web hooks, snapshots, and more). Alerts run on the conductor and evaluate incoming monitor samples from servers; results appear in monitoring views and the activity log. Editing alerts typically requires appropriate privileges; read operations only require a valid session or API Key.
 
+Creating, updating, testing, or deleting alert definitions, changing invocation ticket associations, and deleting invocations also require an account without category or server-group restrictions. This includes restrictions inherited from Roles and applies to Users and API Keys; administrators bypass the restriction. Read endpoints remain available, with invocation results filtered by server-group access.
+
 See [Alerts](alerts.md) for details on the xyOps alert system.
 
 ### get_alerts
@@ -717,6 +719,8 @@ Emptying is permanent and cannot be undone.
 
 Category APIs organize events into logical groups for navigation, access control and search. Use them to list, fetch, create, update, reorder, and delete categories. Assigning an event to a category affects user visibility (via roles) and search filtering. Editing categories typically requires privileges; reading only requires a valid session or API Key.
 
+Category- or group-limited accounts retain access within their permitted scope. Creating, updating, and bulk-updating categories enforce the [action-target access checks](actions.md#access-to-action-targets) on the effective default actions, including actions retained by partial updates.
+
 ### get_categories
 
 ```
@@ -948,6 +952,8 @@ Notes:
 
 Channel APIs manage notification channels (e.g., email lists, user mentions, optional web hook or follow-up job). Use them to list, fetch, create, update, and delete channels that alerts or actions can target. Channels centralize how notifications are delivered so events and alerts can reference them by ID. Editing channels requires privileges; listing and fetching require a valid session or API Key.
 
+Creating, updating, or deleting channels also requires an account without category or server-group restrictions, including restrictions inherited from Roles. This applies to Users and API Keys; administrators bypass the restriction. Limited accounts may reference channels in event, workflow, or category actions, subject to [action-target access checks](actions.md#access-to-action-targets) when the channel launches an event.
+
 ### get_channels
 
 ```
@@ -1146,6 +1152,8 @@ Deletions are permanent and cannot be undone.
 ## Events
 
 Event APIs define jobs to run (what, when, and how). Use them to list, fetch, create, update, delete events, and to trigger runs immediately. Events reference plugins, categories, secrets, schedules/triggers and actions; creating or editing events enforces parameter validation and user privileges. Running events launches jobs on target servers based on the scheduler and routing configuration.
+
+Creating or updating events and workflows, running them manually, and updating active jobs enforce the [action-target access checks](actions.md#access-to-action-targets). These checks include inherited category actions, workflow action nodes, events launched through channels, chained actions, nested workflows, and access to replayed jobs.
 
 ### get_events
 

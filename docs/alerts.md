@@ -198,7 +198,9 @@ See [Alerts](api.md#alerts) for full details. Highlights:
 - Edit/Test: [edit_alerts](privileges.md#edit_alerts)
 - Delete: [delete_alerts](privileges.md#delete_alerts)
 
-Users without these privileges can still read definitions and view active alerts with a valid session or API Key.
+Creating, editing, testing, or deleting alert definitions also requires an account without category or server-group restrictions. The same requirement applies to changing an invocation's ticket associations (with [edit_tickets](privileges.md#edit_tickets)) or deleting an invocation (with [delete_alerts](privileges.md#delete_alerts)). This applies to Users and API Keys, including restrictions inherited from Roles. Administrators bypass these restrictions.
+
+Reading definitions remains available with a valid session or API Key. Viewing active alerts and stored invocations remains subject to the account's server-group access.
 
 ## See Also
 

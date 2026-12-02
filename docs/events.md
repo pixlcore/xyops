@@ -228,6 +228,7 @@ To run an event programmatically, see [API](api.md) for the run endpoint and par
 
 - You must have privileges to create/edit events and to run jobs. The system enforces category and target privileges for all operations including history access where applicable.
 - Category actions and limits are appended to the event at runtime. Universal actions/limits may also apply based on system configuration.
+- Saving an event, running it manually, or updating an active job also checks access to events launched by its actions and inherited category actions. This includes notification channels that launch events, chained actions, nested workflows, and replayed jobs. See [Access to Action Targets](actions.md#access-to-action-targets).
 
 ## Workflows
 

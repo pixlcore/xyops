@@ -129,6 +129,35 @@ function createParamAPIFixture(type = 'event', admin = false) {
 	};
 }
 
+// helper: use the authenticated fixture for action authorization and workflow
+// traversal.  Keep storage writes and job launches observable in each test.
+function createActionAPIFixture(type = 'event') {
+	var fixture = createParamAPIFixture(type);
+	var api = fixture.api;
+	fixture.user.privileges.update_jobs = true;
+	api.config.getPath = function(path) {
+		if (path == 'ui.control_type_labels.text') return 'Text';
+		if (path == 'ui.workflow_node_types') return ['event', 'job', 'action'].map(id => ({ id }));
+		return [];
+	};
+	api.storage.concurrency = 2;
+	api.activeJobs = { [fixture.event.id]: Tools.copyHash(fixture.event, true) };
+	api.doPageRestrictedBroadcast = function() {};
+	fixture.target = Tools.copyHash(fixture.event, true);
+	Object.assign(fixture.target, { id: 'action_target', type: 'event', plugin: 'param_plugin', targets: ['param_group'] });
+	delete fixture.target.workflow;
+	api.events.push(fixture.target);
+	return fixture;
+}
+
+function runEventAction(event_id = 'action_target', condition = 'complete', enabled = true) {
+	return { type: 'run_event', event_id, condition, enabled };
+}
+
+function actionWorkflow(action) {
+	return { nodes: [{ id: 'action_node', type: 'action', x: 100, y: 100, data: action }], connections: [] };
+}
+
 // helper: validate workflow node params in isolation, without starting a server
 // or saving events.  Use the real validator and API error callback for each type.
 function createWorkflowNodeValidationFixture(type, fields) {
@@ -160,6 +189,193 @@ function createWorkflowNodeValidationFixture(type, fields) {
 }
 
 exports.tests = [
+
+	async function test_api_event_action_target_access(test) {
+		// Both category and group restrictions apply independently.  Mixed targets
+		// must require every group, including a foreign group after an allowed one.
+		for (var method of ['create_event', 'update_event', 'run_event', 'update_active_job']) {
+			for (var type of ['event', 'workflow']) {
+				for (var restriction of ['category', 'group', 'mixed_groups']) {
+					for (var condition of ['start', 'complete']) {
+						var f = createActionAPIFixture(type);
+						if (restriction == 'category') {
+							f.user.groups = [];
+							f.target.category = 'foreign_cat';
+						}
+						else {
+							f.user.categories = [];
+							f.target.targets = (restriction == 'group') ? ['foreign_group'] : ['param_group', 'foreign_group'];
+						}
+						var params = { actions: [runEventAction(f.target.id, condition)] };
+						if (method == 'create_event') Object.assign(params, Tools.copyHash(f.event, true), { id: 'new_action_event' });
+						else params.id = f.event.id;
+						var response = f.invoke(method, params);
+						var label = [method, type, restriction, condition].join('/');
+						assert.equal(response.code, 'access', label + ': foreign action target denied');
+						assert.equal(f.writes.length, 0, label + ': no event saved');
+						assert.equal(f.jobs.length, 0, label + ': no job launched');
+						assert.equal(f.api.activeJobs[f.event.id].actions, undefined, label + ': live job unchanged');
+						f.target.category = 'param_cat';
+						f.target.targets = ['param_group'];
+						assert.equal(f.invoke(method, params).code, 0, label + ': accessible target allowed');
+					}
+				}
+			}
+		}
+	},
+	
+	async function test_api_workflow_action_target_access(test) {
+		// Action nodes can stand alone or attach to event/job nodes. Check all
+		// nodes regardless of connections, enabled flags or completion conditions.
+		for (var method of ['create_event', 'update_event', 'run_event', 'update_active_job']) {
+			for (var enabled of [true, false]) {
+				var f = createActionAPIFixture('workflow');
+				f.target.category = 'foreign_cat';
+				var params = { workflow: actionWorkflow(runEventAction(f.target.id, 'complete', enabled)) };
+				if (method == 'create_event') params = Object.assign(Tools.copyHash(f.event, true), params, { id: 'new_action_workflow' });
+				else params.id = f.event.id;
+				assert.equal(f.invoke(method, params).code, 'access', method + '/' + enabled + ': workflow action denied');
+			}
+		}
+	},
+	
+	async function test_api_channel_action_target_access(test) {
+		// Channels dispatch run_event indirectly, from either event actions or
+		// workflow action nodes. Email-only channels must remain usable.
+		for (var method of ['create_event', 'update_event', 'run_event', 'update_active_job']) {
+			for (var type of ['event', 'workflow']) {
+				var f = createActionAPIFixture(type);
+				f.api.channels = [{ id: 'test_channel', run_event: f.target.id }];
+				f.target.category = 'foreign_cat';
+				var action = { type: 'channel', channel_id: 'test_channel', condition: 'complete', enabled: true };
+				var params = (type == 'workflow') ? { workflow: actionWorkflow(action) } : { actions: [action] };
+				if (method == 'create_event') params = Object.assign(Tools.copyHash(f.event, true), params, { id: 'new_channel_event' });
+				else params.id = f.event.id;
+				assert.equal(f.invoke(method, params).code, 'access', method + '/' + type + ': channel target denied');
+				delete f.api.channels[0].run_event;
+				assert.equal(f.invoke(method, params).code, 0, method + '/' + type + ': notification-only channel allowed');
+			}
+		}
+	},
+	
+	async function test_api_inherited_category_action_access(test) {
+		// A category action must not provide an indirect route to a foreign event.
+		for (var method of ['create_event', 'update_event', 'run_event', 'update_active_job']) {
+			for (var type of ['event', 'workflow']) {
+				var f = createActionAPIFixture(type);
+				f.api.categories[0].actions = [runEventAction()];
+				f.target.category = 'foreign_cat';
+				var params = (method == 'create_event') ? Object.assign(Tools.copyHash(f.event, true), { id: 'new_category_event' }) : { id: f.event.id };
+				assert.equal(f.invoke(method, params).code, 'access', method + '/' + type + ': category action target denied');
+			}
+		}
+		
+		// Ad-hoc workflow jobs inherit category actions too.
+		var f = createActionAPIFixture('workflow');
+		f.api.categories.push({ id: 'child_cat', actions: [runEventAction()] });
+		f.user.categories.push('child_cat');
+		f.target.category = 'foreign_cat';
+		var workflow = { nodes: [{ id: 'child', type: 'job', x: 0, y: 0,
+			data: { category: 'child_cat', targets: ['param_group'], plugin: 'param_plugin', params: { script: 'trusted script' } } }], connections: [] };
+		assert.equal(f.invoke('update_event', { id: f.event.id, workflow }).code, 'access', 'ad-hoc job category actions checked');
+	},
+	
+	async function test_api_category_action_writes(test) {
+		// Cover single and bulk writes, preserving scoped editing for accessible
+		// targets while denying foreign categories, groups and archived replays.
+		for (var method of ['create_category', 'update_category', 'multi_update_category']) {
+			for (var restriction of ['category', 'group', 'replay']) {
+				if (method == 'multi_update_category' && restriction == 'category') continue; // bulk requires all categories
+				var f = createActionAPIFixture();
+				Object.assign(f.user.privileges, { create_categories: true, edit_categories: true });
+				f.api.doUserBroadcastAllCategories = function() {};
+				f.api.storage.listEachPageUpdate = function(key, iterate, callback) {
+					iterate(f.api.categories, err => { f.writes.push(key); callback(err); });
+				};
+				f.api.storage.listGet = (key, offset, limit, callback) => callback(null, f.api.categories);
+				if (restriction == 'category') { f.user.groups = []; f.target.category = 'foreign_cat'; }
+				else if (restriction == 'group') { f.user.categories = []; f.target.targets = ['foreign_group']; }
+				else {
+					f.user.categories = [];
+					Object.assign(f.target, { type: 'workflow', targets: [], workflow: { nodes: [
+						{ type: 'job', data: { category: 'param_cat', targets: ['param_group'], replay: 'foreign_job' } }
+					] } });
+					f.api.unbase = { get: (index, id, callback) => callback(null, { id, category: 'param_cat', targets: ['foreign_group'] }) };
+				}
+				var params = { id: (method == 'create_category') ? 'new_cat' : 'param_cat', title: 'Category', actions: [runEventAction()] };
+				if (f.user.categories.length) f.user.categories.push('new_cat');
+				if (method == 'multi_update_category') params = { items: [params] };
+				var invoke = () => new Promise(resolve => f.api['api_' + method]({ params, request: { method: 'POST' } }, resolve));
+				assert.equal((await invoke()).code, 'access', method + '/' + restriction + ': unsafe category action denied');
+				assert.equal(f.writes.length, 0, 'rejected category changes are not saved');
+				f.target.category = 'param_cat';
+				f.target.targets = ['param_group'];
+				delete f.target.workflow;
+				f.target.type = 'event';
+				assert.equal((await invoke()).code, 0, method + '/' + restriction + ': accessible action allowed');
+			}
+		}
+	},
+	
+	async function test_api_event_action_recursive_access(test) {
+		// Follow action chains, linked event actions and action-launched workflows.
+		// An allowed intermediate event must not conceal a foreign descendant.
+		for (var route of ['chain', 'workflow', 'linked_event', 'nested_workflow']) {
+			var f = createActionAPIFixture();
+			var foreign = Tools.copyHash(f.target, true);
+			Object.assign(foreign, { id: 'foreign_event', category: 'foreign_cat' });
+			f.api.events.push(foreign);
+			if (route == 'chain' || route == 'linked_event') f.target.actions = [runEventAction(foreign.id)];
+			else {
+				Object.assign(f.target, { type: 'workflow', targets: [], workflow: actionWorkflow(runEventAction(foreign.id)) });
+			}
+			var workflow = (route == 'linked_event' || route == 'nested_workflow') ? {
+				nodes: [{ type: 'event', data: { event: f.target.id } }]
+			} : null;
+			var error;
+			assert.equal(f.api.requireWorkflowPrivileges(f.user, workflow, workflow ? [] : [runEventAction()], data => { error = data; }), false, route + ': recursive access denied');
+			assert.equal(error.code, 'access', route + ': foreign descendant identified');
+		}
+		
+		// Cycles are legal definitions. A repeat visit must still check that
+		// occurrence's overrides, and a cycle must not hide later unsafe actions.
+		var f = createActionAPIFixture();
+		f.target.actions = [runEventAction(f.target.id)];
+		assert.equal(f.invoke('update_event', { id: f.event.id, actions: [runEventAction()] }).code, 0, 'self-referencing action terminates');
+		f.target.type = 'workflow';
+		f.target.workflow = { nodes: [{ type: 'event', data: { event: f.target.id, targets: ['foreign_group'] } }] };
+		assert.equal(f.invoke('update_event', { id: f.event.id, actions: [runEventAction()] }).code, 'access', 'revisited node override denied');
+	},
+	
+	async function test_api_event_action_replay_access(test) {
+		// Replays can be hidden inside workflows launched by an ordinary event's
+		// action, or via a nested workflow action node. Load each archive only once.
+		for (var route of ['event_action', 'workflow_action', 'linked_event', 'channel']) {
+			var f = createActionAPIFixture();
+			var reads = [];
+			f.target.type = 'workflow';
+			f.target.targets = [];
+			f.target.actions = [runEventAction(f.target.id)];
+			f.target.workflow = { nodes: [{ type: 'job', data: { replay: ['archived_job', 'archived_job'] } }] };
+			f.api.unbase = { get(index, id, callback) {
+				reads.push(id);
+				callback(null, { id, category: 'foreign_cat', targets: ['param_group'] });
+			} };
+			f.api.channels = [{ id: 'replay_channel', run_event: f.target.id }];
+			var actions = (route == 'channel') ? [{ type: 'channel', channel_id: 'replay_channel' }] : [runEventAction()];
+			var workflow = (route == 'event_action' || route == 'channel') ? null : (route == 'workflow_action') ? actionWorkflow(runEventAction()) : {
+				nodes: [{ type: 'event', data: { event: f.target.id } }]
+			};
+			var error = await new Promise(resolve => {
+				f.api.verifyDeepWorkflowAccess(f.user, workflow, workflow ? [] : actions, resolve);
+			});
+			assert.match(error.message, /replayed jobs/, route + ': foreign replay denied');
+			assert.deepEqual(reads, ['archived_job'], route + ': archive reads deduplicated through cycles');
+			f.user.privileges.admin = true;
+			await new Promise((resolve, reject) => f.api.verifyDeepWorkflowAccess(f.user, workflow, [runEventAction()], err => err ? reject(err) : resolve()));
+			assert.equal(reads.length, 1, route + ': admin bypasses replay restrictions');
+		}
+	},
 
 	async function test_api_run_event_filters_job_output_and_runtime_keys(test) {
 		// Exercise all request formats, including arbitrary future job properties.

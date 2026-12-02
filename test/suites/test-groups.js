@@ -379,13 +379,13 @@ exports.tests = [
 		try {
 			var allowed = this.xy.requireWorkflowPrivileges(user, {
 				nodes: [eventNode('nested_workflow')]
-			}, function() {});
+			}, null, function() {});
 			assert.ok( allowed, "recursive allowed workflow passes, including a safe cycle" );
 			
 			var error = null;
 			var denied = this.xy.requireWorkflowPrivileges(user, {
 				nodes: [eventNode('allowed_event', ['forbidden_group'])]
-			}, function(data) { error = data; });
+			}, null, function(data) { error = data; });
 			assert.ok( !denied && error, "forbidden Event Node target override is rejected" );
 			
 			// Runtime targeting checks use the same recursive walk, covering saved
@@ -398,7 +398,7 @@ exports.tests = [
 				[{ type: 'job', data: { category: 'allowed_cat', targets: ['allowed_group'], server: 'outside_server' } }]
 			]) {
 				error = null;
-				denied = this.xy.requireWorkflowPrivileges(user, { nodes }, function(data) { error = data; });
+				denied = this.xy.requireWorkflowPrivileges(user, { nodes }, null, function(data) { error = data; });
 				assert.ok( !denied && error && (error.code == 'access'), "runtime targeting in workflow nodes is rejected" );
 			}
 			
@@ -410,14 +410,14 @@ exports.tests = [
 				[{ type: 'job', data: { category: 'allowed_cat', targets: ['allowed_group', 'forbidden_group'] } }]
 			]) {
 				error = null;
-				denied = this.xy.requireWorkflowPrivileges(user, { nodes }, function(data) { error = data; });
+				denied = this.xy.requireWorkflowPrivileges(user, { nodes }, null, function(data) { error = data; });
 				assert.ok( !denied && error && (error.code == 'access'), "mixed workflow targets are rejected" );
 			}
 			
 			error = null;
 			denied = this.xy.requireWorkflowPrivileges(user, {
 				nodes: [eventNode('forbidden_workflow')]
-			}, function(data) { error = data; });
+			}, null, function(data) { error = data; });
 			assert.ok( !denied && error, "forbidden Job Node category in a nested workflow is rejected" );
 		}
 		finally {

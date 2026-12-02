@@ -33,6 +33,16 @@ Example minimal action (JSON format):
 - **Groups**: Server groups can set default alert actions.
 - **Universal**: The server config can add universal job and alert actions.
 
+## Access to Action Targets
+
+For Users and API Keys limited by category or server group, a `run_event` action must point to an event within the account's access. The same checks apply when a `channel` action references a notification channel with a configured `run_event` target.
+
+When creating or updating events, workflows, or category defaults, xyOps checks the referenced event's category and every execution target. The checks follow chained actions and nested workflows, including access to any replayed jobs. They also include inherited category actions, workflow action nodes, and category defaults on ad-hoc workflow jobs. Disabled actions are checked too, regardless of their condition or whether their node is connected.
+
+These checks also apply to manual event runs and active-job updates, including supplied action or workflow overrides. Group-limited accounts cannot use runtime target overrides in action parameters or referenced events. Category updates, including bulk updates, validate the effective action list even when the request omits `actions`.
+
+Restrictions include those inherited from Roles. Administrators bypass these access restrictions, and accounts without category or group limits retain access to all action targets. See [Privileges](privileges.md) for the privileges required by each operation.
+
 ## Action Conditions
 
 Each action has a `condition` selecting when it runs.
@@ -218,7 +228,7 @@ See [Web Hooks](webhooks.md) for more details on web hooks.
 
 ### Run Event
 
-Launch another event as a follow-up action. The new job inherits context, and for job actions you can override the child event's params or include the source job's captured text output.
+Launch another event as a follow-up action. The new job inherits context, and for job actions you can override the child event's params or include the source job's captured text output. Category- or group-limited accounts must satisfy the [action-target access checks](#access-to-action-targets).
 
 Parameters:
 
@@ -289,7 +299,7 @@ See [Events](events.md) for more details on events.
 
 ### Channel
 
-Notify a configured channel. Channels can bundle users (email/notify), a web hook, and/or an event to run. xyOps executes the contained actions and aggregates their results.
+Notify a configured channel. Channels can bundle users (email/notify), a web hook, and/or an event to run. xyOps executes the contained actions and aggregates their results. If the channel launches an event, that event is included in the [action-target access checks](#access-to-action-targets).
 
 Parameters:
 

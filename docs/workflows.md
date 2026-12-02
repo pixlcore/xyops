@@ -465,7 +465,9 @@ Workflows are stored inside events. See [Data Structures](data.md) for complete 
 
 ## Security and Privileges
 
-Creating or editing a workflow is subject to the same privileges as events. When a workflow runs sub-jobs, target and category privileges still apply to those launched jobs. 
+Creating or editing a workflow is subject to the same privileges as events. Access checks cover the categories and execution targets of referenced events and ad-hoc jobs, including nodes inside sub-workflows.
+
+The [action-target access checks](actions.md#access-to-action-targets) also cover workflow action nodes, top-level actions, and inherited category actions on the workflow and its sub-jobs. Direct `run_event` actions and events launched through channels are checked recursively, including access to replayed jobs. Disabled or disconnected action nodes are checked too. These checks apply when saving workflows, running them manually, and updating active workflow jobs.
 
 See [Privileges](privileges.md) and [Events](events.md) for more details.
 

@@ -13,6 +13,8 @@ Full administrator access; implies all privileges and bypasses normal restrictio
 
 ## Alerts
 
+Managing alert definitions, including testing, requires an account without category or group restrictions in addition to the privileges below. This also applies to changing alert-invocation ticket associations (`edit_tickets`) and deleting invocations (`delete_alerts`). Restrictions include those inherited from Roles; administrators bypass them. See [Alerts](alerts.md#privileges) for read-access details.
+
 ### create_alerts
 Create new alert definitions that evaluate monitor data and trigger actions.
 
@@ -35,6 +37,8 @@ Delete buckets, including all associated data and files.
 
 ## Categories
 
+Limited accounts retain category management within their permitted scope. Category defaults must pass the [action-target access checks](actions.md#access-to-action-targets), including on partial and bulk updates.
+
 ### create_categories
 Create new event categories that define defaults and organization.
 
@@ -46,6 +50,8 @@ Delete categories from the system (subject to normal references and usage).
 
 ## Channels
 
+Creating, editing, or deleting channels requires an account without category or group restrictions in addition to the privileges below. Restrictions include those inherited from Roles; administrators bypass them. Listing and reading channels remain available with a valid session or API Key.
+
 ### create_channels
 Create outbound notification channels (e.g., email, web hook destinations).
 
@@ -56,6 +62,8 @@ Edit existing notification channels and their delivery settings.
 Delete notification channels from the system.
 
 ## Events
+
+Creating or editing events and workflows also enforces [action-target access checks](actions.md#access-to-action-targets), including inherited category actions and events launched through channels.
 
 ### create_events
 Create new events and workflows, including schedules, targets, and plugin settings.
