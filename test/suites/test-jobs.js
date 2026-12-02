@@ -1194,6 +1194,7 @@ exports.tests = [
 				};
 				const actions = Object.assign(new Actions(), {
 					events: [event],
+					copyEventForJob: API.prototype.copyEventForJob,
 					jobDetails: { [parent.id]: { data: { value: 'forwarded-input' } } },
 					appendMetaLog() {}, logAction() {},
 					enqueueLaunch(job, callback) {

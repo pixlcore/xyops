@@ -47,6 +47,7 @@ function createReplayFixture(opts = {}) {
 	const queued = [], reads = [], loaded = [], launched = [], finished = [];
 	let released = 0;
 	const engine = Object.assign(new Workflows(), {
+		copyEventForJob: API.prototype.copyEventForJob,
 		activeJobs: { [job.id]: job }, jobDetails: { [job.id]: details },
 		plugins: [{ id: 'plugin', title: 'Plugin' }],
 		events: [{ id: 'child_event', title: 'Child', plugin: 'plugin', params: {}, triggers: [], targets }],

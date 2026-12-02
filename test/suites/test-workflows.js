@@ -4,6 +4,7 @@ const Tools = require('pixl-tools');
 const Workflows = require('../../lib/workflow');
 const Jobs = require('../../lib/job');
 const Util = require('../../lib/util');
+const API = require('../../lib/api');
 
 // helper: sleep
 async function sleep(ms) {
@@ -688,6 +689,7 @@ exports.tests = [
 					const children = [];
 					const engine = Object.assign(new Workflows(), {
 						events: [event], jobDetails: { parent: { workflowData: {} } },
+						copyEventForJob: API.prototype.copyEventForJob,
 						config: { get() { return 1000; } }, countTotalWFJobs() { return 0; }, logWorkflow() {},
 						launchJob(job, callback) { children.push(job); callback(null, 'child' + children.length); }
 					});
@@ -885,6 +887,7 @@ exports.tests = [
 		for (var has_magic of [true, false]) {
 			var children = [];
 			var engine = Object.assign(new Workflows(), {
+				copyEventForJob: API.prototype.copyEventForJob,
 				events: [
 					{ id: 'event', title: 'Event', params: {}, triggers: [], actions: [], limits: [] },
 					{ id: 'nested', title: 'Nested Workflow', params: {}, actions: [], limits: [],

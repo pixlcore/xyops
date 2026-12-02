@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const Tools = require('pixl-tools');
 const Scheduler = require('../../lib/schedule.js');
+const API = require('../../lib/api.js');
 
 // helper: sleep
 async function sleep(ms) {
@@ -67,6 +68,7 @@ exports.tests = [
 						const expected = [];
 						let tick;
 						const xy = Object.assign(new Scheduler(), {
+							copyEventForJob: API.prototype.copyEventForJob,
 							master: true,
 							lastMonthDayCache: {},
 							config: { get() { return 'Europe/Berlin'; } },

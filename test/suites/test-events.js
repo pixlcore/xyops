@@ -3,6 +3,33 @@ const crypto = require('node:crypto');
 const Tools = require('pixl-tools');
 const API = require('../../lib/api.js');
 const Util = require('../../lib/util.js');
+const Scheduler = require('../../lib/schedule.js');
+const Workflows = require('../../lib/workflow.js');
+const Actions = require('../../lib/action.js');
+const Alerts = require('../../lib/alert.js');
+
+// Representative reserved output and runtime fields, including the reported
+// attachment/update payloads.  Nested values with these names remain ordinary data.
+function getReservedEventJobData() {
+	return {
+		files: ['/private/example.txt'], update_event: { params: { script: 'injected' } }, delete_event: true,
+		push: { actions: [] }, data: { injected: true }, table: { rows: [] }, html: { content: '<b>unsafe</b>' },
+		text: { content: 'injected' }, markdown: { content: 'injected' }, sections: [{ id: 'injected', content: 'unsafe' }],
+		state: 'complete', complete: true, final: true, code: 1, progress: 1, retry_count: 99,
+		serverData: { injected: true }, activity: [], command: 'untrusted', env: { PATH: 'untrusted' },
+		test: true, secrets: { injected: true }, log_file: '/private/example.txt'
+	};
+}
+
+function getCustomEventData() {
+	// Cronicle import leftovers and extension properties must survive saving.
+	// These are not Job properties, so they stay out of Event-to-job copies.
+	return {
+		timezone: 'America/Los_Angeles', catch_up: 1, queue_max: 100, retries: 2, chain: 'legacy_event',
+		custom_metadata: { files: ['ordinary metadata'], data: { update_event: 'ordinary metadata' } },
+		future_event_property: 'extension value'
+	};
+}
 
 // helper: sleep while waiting for an asynchronously launched job
 async function sleep(ms) {
@@ -190,6 +217,111 @@ function createWorkflowNodeValidationFixture(type, fields) {
 
 exports.tests = [
 
+	async function test_api_event_writes_preserve_legacy_and_custom_properties(test) {
+		// Keep Event write behavior unchanged, including arbitrary properties.
+		// Job-only fields are filtered later when the saved Event is copied.
+		for (var method of ['create_event', 'update_event']) {
+			for (var type of ['event', 'workflow']) {
+				for (var admin of [false, true]) {
+					var f = createParamAPIFixture(type, admin);
+					f.user.privileges.run_jobs = false;
+					f.api.plugins[0].params.push({ id: 'files' });
+					var custom = getCustomEventData();
+					Object.assign(f.event, Tools.copyHash(custom, true));
+					var params = (method == 'create_event') ? Tools.copyHash(f.event, true) : { id: f.event.id };
+					if (method == 'create_event') params.id = 'new_filtered_event';
+					Object.assign(params, getReservedEventJobData(), { notes: 'Safe edit', custom_edit: 'new extension value', update_state: { cursor: 1234 } });
+					if (type == 'event') params.params = { script: 'trusted script', files: 'ordinary plugin parameter' };
+					var label = method + '/' + type + '/' + admin;
+					assert.equal(f.invoke(method, params).code, 0, label + ': save succeeds');
+					assert.equal(f.writes.length, 1, label + ': event saved');
+					var saved = f.writes[0];
+					for (var key of Object.keys(getReservedEventJobData())) {
+						// Process-launch fields were already excluded by the write APIs.
+						if ((key == 'command') || (key == 'env')) assert.ok(!Object.hasOwn(saved, key), label + ': existing launch protection retained');
+						else assert.deepEqual(saved[key], getReservedEventJobData()[key], label + ': stored ' + key + ' preserved');
+					}
+					for (var key of Object.keys(custom)) assert.deepEqual(saved[key], custom[key], label + ': ' + key + ' preserved');
+					assert.equal(saved.notes, 'Safe edit', label + ': ordinary edit saved');
+					assert.equal(saved.custom_edit, 'new extension value', label + ': new custom property saved');
+					assert.ok(!Object.hasOwn(saved, 'update_state'), label + ': state is not an Event property');
+					if (type == 'event') assert.equal(saved.params.files, 'ordinary plugin parameter', label + ': nested param preserved');
+					assert.equal(f.jobs.length, 0, label + ': save does not launch a job');
+				}
+			}
+		}
+	},
+	
+	async function test_api_event_update_preserves_legacy_records(test) {
+		// Full editor round trips and sparse API updates must both work when an
+		// existing Event contains reserved keys from before this fix.
+		for (var full of [false, true]) {
+			var f = createParamAPIFixture();
+			f.user.privileges.run_jobs = false;
+			Object.assign(f.event, getReservedEventJobData(), getCustomEventData());
+			var params = full ? Tools.copyHash(f.event, true) : { id: f.event.id };
+			params.notes = 'Legacy event edited';
+			assert.equal(f.invoke('update_event', params).code, 0, 'legacy Event save succeeds');
+			assert.equal(f.writes[0].notes, params.notes, 'ordinary edit saved');
+			assert.deepEqual(f.writes[0].custom_metadata, getCustomEventData().custom_metadata, 'custom metadata retained');
+		}
+	},
+	
+	async function test_event_copies_filter_legacy_job_keys(test) {
+		// Exercise every Event-to-job boundary with an already contaminated saved
+		// record.  The copy must be safe without rewriting the original Event.
+		for (var route of ['manual', 'magic', 'schedule', 'startup', 'activity', 'workflow', 'action', 'alert']) {
+			for (var type of ['event', 'workflow']) {
+				var f = createParamAPIFixture(type);
+				var api = f.api;
+				Object.assign(f.event, getReservedEventJobData(), getCustomEventData());
+				f.event.params.saved_only = { files: ['ordinary parameter'], data: { update_event: 'ordinary parameter' } };
+				f.event.triggers.push({ id: 'schedule', type: 'schedule', enabled: true });
+				f.event.triggers.push({ id: 'startup', type: 'startup', enabled: true });
+				f.event.triggers.push({ id: 'activity', type: 'activity', enabled: true, activities: ['event_create'] });
+				f.event.triggers.push({ id: 'magic', type: 'magic', enabled: true, token: Tools.digestHex('copy-test' + f.event.id, 'sha256') });
+				api.categories[0].enabled = api.plugins[0].enabled = true;
+				api.config.get = function(key) { return (key == 'min_startup_trigger_uptime') ? '100 years' : (key == 'tz') ? 'UTC' : 1000; };
+				api.getState = function() { return true; };
+				api.logScheduler = api.logWorkflow = api.logAction = api.logAlert = api.appendMetaLog = function() {};
+				api.mergeTriggerParams = Scheduler.prototype.mergeTriggerParams;
+				api.getLastDayInMonth = Scheduler.prototype.getLastDayInMonth;
+				api.enqueueLaunch = function(job, callback) { api.launchJob(job, callback || function() {}); };
+				api.lastMonthDayCache = {};
+				api.countTotalWFJobs = function() { return 0; };
+				api.jobDetails = { parent_job: { data: { trusted: true }, files: [], workflowData: { trusted: true } } };
+				var parent = { id: 'parent_job', event: 'parent_event', params: {}, workflow: { state: { child: {} }, jobs: {}, connections: [] } };
+				var original = Tools.copyHash(f.event, true);
+				
+				if (route == 'manual') assert.equal(f.invoke('run_event', { id: f.event.id }).code, 0);
+				else if (route == 'magic') {
+					api.api_magic({ params: {}, query: {}, request: { url: '/api/app/magic/v1/copy-test', headers: {} } }, function(data) { assert.equal(data.code, 0); });
+				}
+				else if (route == 'schedule') Scheduler.prototype.schedulerMinuteTick.call(api, { epoch: 1800000000 });
+				else if (route == 'startup') Scheduler.prototype.checkStartupTriggers.call(api);
+				else if (route == 'activity') Scheduler.prototype.checkActivityTriggers.call(api, 'event_create', {});
+				else if (route == 'workflow') Workflows.prototype.runWFNode_event.call(api, { job: parent, node: { id: 'child', data: { event: f.event.id } } });
+				else if (route == 'action') Actions.prototype.runJobAction_run_event.call(api, parent, { event_id: f.event.id });
+				else Alerts.prototype.runAlertAction_run_event.call(api, { event_id: f.event.id }, { alert_def: { title: 'Alert' }, global_alert: {} });
+				
+				var label = route + '/' + type;
+				assert.equal(f.jobs.length, 1, label + ': launched one job');
+				var job = f.jobs[0];
+				for (var key of Object.keys(getReservedEventJobData())) {
+					assert.ok(!Object.hasOwn(job, key), label + ': legacy ' + key + ' removed');
+				}
+				for (var key of Object.keys(getCustomEventData())) assert.ok(!Object.hasOwn(job, key), label + ': unknown ' + key + ' excluded');
+				assert.deepEqual(f.event, original, label + ': saved Event unchanged');
+				assert.deepEqual(job.params.saved_only, original.params.saved_only, label + ': nested parameter data preserved');
+				job.fields.push({ id: 'copy_only', type: 'text' });
+				assert.deepEqual(f.event.fields, original.fields, label + ': field declarations deep copied');
+				assert.equal(job.source, (route == 'manual') ? 'user' : (route == 'schedule') ? 'scheduler' : route, label + ': trusted source survives');
+				if (route == 'workflow') assert.deepEqual(job.workflowData, { trusted: true }, label + ': trusted workflow context survives');
+				if (route == 'action') assert.deepEqual(job.input.data, { trusted: true }, label + ': trusted input survives');
+			}
+		}
+	},
+	
 	async function test_api_event_action_target_access(test) {
 		// Both category and group restrictions apply independently.  Mixed targets
 		// must require every group, including a foreign group after an allowed one.
