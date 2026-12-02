@@ -1,7 +1,79 @@
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const Path = require('path');
 const Tools = require('pixl-tools');
+const API = require('../../lib/api.js');
+const Util = require('../../lib/util.js');
 
 exports.tests = [
+	
+	async function test_cronicle_api_key_conversion(test) {
+		// Use synthetic credentials and the real file converter, without importing
+		// over the running server's API key list or storing any real secrets.
+		var temp_dir = fs.mkdtempSync( Path.join(os.tmpdir(), 'xyops-test-cronicle-') );
+		var temp_file = Path.join(temp_dir, 'export.txt');
+		var plain_keys = [ '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210' ];
+		var items = plain_keys.map( function(key, idx) {
+			return { id: 'kcronicle' + idx, key, title: 'Imported Key ' + idx, active: idx ? 1 : '1', privileges: { admin: 1 } };
+		});
+		var converter = new Util();
+		converter.config = { get: () => 'UTC', getPath: () => [] };
+		converter.logDebug = function() {};
+		
+		try {
+			fs.writeFileSync( temp_file, [
+				'# Cronicle Data Export v1.0',
+				'global/api_keys - ' + JSON.stringify({ type: 'list', page_size: 100, first_page: 0, last_page: 0, length: 2 }),
+				'global/api_keys/0 - ' + JSON.stringify({ type: 'list_page', items })
+			].join('\n') + '\n' );
+			
+			await new Promise( (resolve, reject) => {
+				converter.convertCronicleDataFile({ temp_file }, err => err ? reject(err) : resolve());
+			});
+			
+			var output = fs.readFileSync(temp_file, 'utf8');
+			var rows = output.split('\n').filter( line => line.startsWith('{') ).map( line => JSON.parse(line) );
+			var imported = rows.find( row => row.key === 'global/api_keys/0' ).value.items;
+			var auth = new API();
+			auth.api_keys = imported;
+			auth.api = { logDebug() {} };
+			auth.config = converter.config;
+			
+			// Check both the stored representation and authentication with each
+			// original plaintext key.  The ID must survive because it is the salt.
+			for (var idx = 0; idx < imported.length; idx++) {
+				var api_key = imported[idx];
+				assert.equal( api_key.id, items[idx].id, 'preserved original key ID' );
+				assert.equal( api_key.active, 1, 'normalized active flag' );
+				assert.equal( api_key.mask, plain_keys[idx].slice(0, 4) + '********' + plain_keys[idx].slice(-4), 'display mask contains first and last four characters' );
+				assert.equal( output.includes(plain_keys[idx]), false, 'converted file contains no plaintext key' );
+				assert.match( api_key.key, /^[a-f0-9]{64}$/, 'stored key is a SHA-256 hash' );
+				assert.deepEqual( api_key.privileges, { admin: true }, 'preserved privilege conversion' );
+				assert.deepEqual( api_key.roles, [], 'initialized roles' );
+				assert.equal( api_key.revision, 1, 'initialized revision' );
+				
+				var authenticate = function(plain_key) {
+					return new Promise( resolve => {
+						auth.loadSession({ cookies: {}, params: {}, query: {}, request: { headers: { 'x-api-key': plain_key } } }, (err, session, user) => resolve({ err, session, user }));
+					});
+				};
+				var result = await authenticate(plain_keys[idx]);
+				assert.ifError( result.err );
+				assert.equal( result.session.type, 'api', 'original key authenticates' );
+				assert.equal( result.user.id, api_key.id, 'authenticated the expected key' );
+				
+				// Disabled imported keys and incorrect credentials must still fail.
+				api_key.active = 0;
+				assert.equal( (await authenticate(plain_keys[idx])).err.message, 'Invalid API Key', 'disabled key rejected' );
+				api_key.active = 1;
+				assert.equal( (await authenticate('incorrect-key')).err.message, 'Invalid API Key', 'incorrect key rejected' );
+			}
+		}
+		finally {
+			fs.rmSync( temp_dir, { recursive: true, force: true } );
+		}
+	},
 
     async function test_api_get_api_keys(test) {
         // list all API keys
