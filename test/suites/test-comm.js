@@ -1,0 +1,197 @@
+const assert = require('node:assert/strict');
+const EventEmitter = require('node:events');
+const WebSocket = require('ws');
+const Communication = require('../../lib/comm.js');
+const Multi = require('../../lib/multi.js');
+
+// Cover valid JSON with invalid protocol shapes, including each command that
+// can inspect data before authentication.  None should enter a command handler.
+var malformed_frames = [ 'null', 'false', 'true', '0', '"hello"', '[]', '{}',
+	'{"cmd":null,"data":{}}', '{"cmd":{},"data":{}}', '{"cmd":[],"data":{}}',
+	'{"cmd":"","data":{}}', '{"data":{}}' ];
+
+for (var cmd of [ 'hello', 'join', 'master', 'echoback', 'authenticate' ]) {
+	malformed_frames.push(JSON.stringify({ cmd }));
+	for (var data of [ null, false, true, 0, 'hello', [] ]) {
+		malformed_frames.push(JSON.stringify({ cmd, data }));
+	}
+}
+
+function createListener() {
+	// Use the real receive listener with a fake transport, so escaping exceptions
+	// fail the test without risking a crash of the shared test server.
+	var conductor = new Communication();
+	Object.assign(conductor, {
+		numSocketClients: 0,
+		sockets: {},
+		errors: [],
+		logComm() {},
+		logError(code, message) { this.errors.push({ code, message }); }
+	});
+	var ws = new EventEmitter();
+	conductor.handleNewSocket(ws, { socket: { remoteAddress: '127.0.0.1' }, headers: {} });
+	return { conductor, ws };
+}
+
+exports.tests = [
+	function test_socket_rejects_malformed_frames(test) {
+		var { conductor, ws } = createListener();
+		var socket = Object.values(conductor.sockets)[0];
+		var dispatched = 0;
+		conductor.master = true;
+		conductor.validateServer = conductor.receiveNewMaster = function() { dispatched++; };
+		socket.send = function() { dispatched++; };
+		
+		// Catching a TypeError is insufficient: reject bad shapes before dispatch.
+		for (var frame of malformed_frames) ws.emit('message', Buffer.from(frame));
+		assert.equal(dispatched, 0, 'malformed envelopes and data never reach command handlers');
+		assert.equal(conductor.errors.length, 0, 'shape validation prevents handler exceptions');
+		assert.equal(socket.auth, false, 'invalid frames do not authenticate the socket');
+		assert.equal(socket.server, undefined, 'invalid hello frames do not create pending servers');
+		
+		// Invalid JSON keeps the existing parse-error behavior.
+		ws.emit('message', Buffer.from('{'));
+		assert.equal(conductor.errors.length, 0);
+		test.done();
+	},
+	
+	function test_socket_contains_synchronous_handler_errors(test) {
+		var { conductor, ws } = createListener();
+		var calls = 0;
+		conductor.handleSocketMessage = function() {
+			calls++;
+			if (calls == 1) throw new TypeError('Invalid nested command field');
+		};
+		
+		ws.emit('message', Buffer.from('{"cmd":"hello","data":{"token":"private-token"}}'));
+		assert.equal(conductor.errors.length, 1, 'handler exception was contained and logged');
+		assert.equal(conductor.errors[0].code, 'socket');
+		assert.match(conductor.errors[0].message, /Invalid nested command field/);
+		assert.ok(!conductor.errors[0].message.includes('private-token'), 'payload omitted from error log');
+		
+		ws.emit('message', Buffer.from('{"cmd":"authenticate","data":{}}'));
+		assert.equal(calls, 2, 'listener still handles subsequent frames');
+		test.done();
+	},
+	
+	async function test_peer_socket_malformed_frames_over_network(test) {
+		// Use the real peer wrapper and its normal listeners against a local peer.
+		// Port zero delays the client connection until the test server is listening.
+		var conductor = new Multi();
+		Object.assign(conductor, {
+			config: { get(key) { return (key == 'multi') ? {} : 5; } },
+			web: { config: { get() { return 0; } } },
+			server: {},
+			getPeerAuthToken() { return 'test-peer-token'; },
+			logTransaction() {},
+			broadcastPeerUpdate() {},
+			logActivity() { throw new TypeError('Invalid peer activity field'); }
+		});
+		var peer = { id: '127.0.0.1', auth: false };
+		conductor.setupPeer(peer);
+		var errors = [];
+		peer.socket.logError = function(code, message) { errors.push(message); };
+		var wss = new WebSocket.Server({ host: '127.0.0.1', port: 0 });
+		try {
+			await new Promise(function(resolve, reject) {
+				var timer = setTimeout(function() { reject(new Error('Peer socket regression test timed out')); }, 5000);
+				function finish(err) {
+					clearTimeout(timer);
+					if (err) reject(err);
+					else resolve();
+				}
+				wss.on('error', finish);
+				wss.on('connection', function(ws) {
+					ws.on('error', finish);
+					ws.on('message', function(message) {
+						try {
+							var json = JSON.parse(message);
+							if (json.cmd == 'master') {
+								// Include invalid JSON, invalid envelopes, and missing echo data.
+								ws.send('{');
+								for (var frame of malformed_frames) ws.send(frame);
+								ws.send('{"cmd":"echo"}');
+								for (var data of [ null, false, 0, 'hello', [] ]) {
+									ws.send(JSON.stringify({ cmd: 'echo', data }));
+								}
+								
+								// Exercise real standby, activity, and update listeners.  The
+								// activity exception must not prevent subsequent messages.
+								ws.send('{"cmd":"standby","data":{"version":"test-standby"}}');
+								ws.send('{"cmd":"notice","data":{"description":"test-notice"}}');
+								ws.send('{"cmd":"update","data":{"version":"test-update"}}');
+								ws.send('{"cmd":"echo","data":{"last_ping_ms":37}}');
+							}
+							else {
+								assert.deepEqual(json, { cmd: 'echoback', data: { last_ping_ms: 37 } });
+								assert.equal(peer.auth, true, 'valid standby still authenticates the peer');
+								assert.equal(peer.version, 'test-update', 'valid updates survive a listener exception');
+								assert.equal(peer.socket.lastPingMs, 37, 'valid echo still updates ping statistics');
+								assert.equal(errors.filter(msg => msg.includes('Failed to parse JSON')).length, 1);
+								assert.equal(errors.filter(msg => msg.includes('Invalid peer socket message format')).length,
+									malformed_frames.length + 6, 'all malformed frames rejected before dispatch');
+								assert.equal(errors.filter(msg => msg.includes('Invalid peer activity field')).length, 1,
+									'synchronous listener exception contained and logged');
+								finish();
+							}
+						}
+						catch (err) { finish(err); }
+					});
+				});
+				wss.once('listening', function() {
+					peer.socket.port = wss.address().port;
+					peer.socket.connect();
+				});
+			});
+		}
+		finally {
+			conductor.shut = true;
+			peer.socket.disconnect(true);
+			for (var ws of wss.clients) ws.terminate();
+			await new Promise(function(resolve) { wss.close(resolve); });
+		}
+	},
+	
+	async function test_socket_malformed_frames_over_network(test) {
+		// Send the report's payloads through a real unauthenticated connection.
+		// A final auth response establishes that every preceding frame was handled.
+		var ws = new WebSocket(this.server.config.get('base_app_url').replace(/^http/, 'ws'));
+		try {
+			await new Promise(function(resolve, reject) {
+				var timer = setTimeout(function() { reject(new Error('WebSocket regression test timed out')); }, 5000);
+				function finish(err) {
+					clearTimeout(timer);
+					if (err) reject(err);
+					else resolve();
+				}
+				ws.on('error', finish);
+				ws.once('close', function() { finish(new Error('Server closed the unauthenticated socket')); });
+				ws.once('message', function(message) {
+					try {
+						assert.deepEqual(JSON.parse(message), {
+							cmd: 'auth_failure', data: { description: 'No cookie found' }
+						});
+						finish();
+					}
+					catch (err) { finish(err); }
+				});
+				ws.once('open', function() {
+					for (var frame of malformed_frames) ws.send(frame);
+					ws.send('{');
+					
+					// Object data can still contain invalid nested fields.  Exercise
+					// real pre-auth handlers that throw during string coercion.
+					ws.send('{"cmd":"hello","data":{"hostname":{"toString":null}}}');
+					ws.send('{"cmd":"master","data":{"host":{"toString":null}}}');
+					ws.send('{"cmd":"authenticate","data":{}}');
+				});
+			});
+			
+			// The HTTP API and the existing authenticated worker must also survive.
+			var { data } = await this.request.json(this.api_url + '/app/echo', { socket_test: true });
+			assert.equal(data.params.socket_test, true, 'HTTP API remains available');
+			assert.ok(this.xy.servers.satunit1, 'authenticated satellite remains connected');
+		}
+		finally { ws.terminate(); }
+	}
+];
