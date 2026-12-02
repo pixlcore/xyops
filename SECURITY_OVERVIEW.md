@@ -433,7 +433,7 @@ xyOps uses a flexible privilege system with users, roles, and API keys.
 
 ### Default Privileges
 
-New users are granted only this default set:
+The shipped default privilege set for new users is:
 
 ```json
 "default_user_privileges": {
@@ -442,7 +442,9 @@ New users are granted only this default set:
 	"run_jobs": true,
 	"tag_jobs": true,
 	"create_tickets": true,
-	"edit_tickets": true
+	"edit_tickets": true,
+	"create_buckets": true,
+	"edit_buckets": true
 }
 ```
 

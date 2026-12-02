@@ -674,7 +674,9 @@ This is the number of seconds to cache the marketplace metadata locally before r
 ## default_user_privileges
 <!-- Title: Default User Privileges -->
 
-This object sets default privileges for new users (defaults include create/edit events, run/tag/comment jobs, and ticket permissions) unless overridden by roles or SSO.
+This object sets default privileges for new users. The shipped defaults allow creating and editing events, running and tagging jobs, creating and editing tickets, and creating and editing buckets.
+
+These defaults populate the New User and New API Key forms in the Admin UI and apply to new SSO users unless SSO replaces their privileges. Changing this setting does not update privileges already assigned to existing users or API Keys. Roles and SSO mappings can grant additional privileges, and SSO can replace privileges when configured to do so.
 
 See [Privileges](privileges.md) for more details on privileges.
 

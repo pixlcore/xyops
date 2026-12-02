@@ -182,7 +182,9 @@ When users are first created via SSO, a default set of privileges is applied, un
 	"run_jobs": true,
 	"tag_jobs": true,
 	"create_tickets": true,
-	"edit_tickets": true
+	"edit_tickets": true,
+	"create_buckets": true,
+	"edit_buckets": true
 }
 ```
 

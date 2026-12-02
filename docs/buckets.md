@@ -36,8 +36,10 @@ Filenames are normalized on upload (lowercased; non-alphanumerics except dashes 
 ### Required Privileges
 
 - `create_buckets`: Create new buckets.
-- `edit_buckets`: Edit bucket metadata, JSON data, and files.
+- `edit_buckets`: Edit bucket metadata and JSON data, upload or delete files, empty bucket contents, and use Store Bucket actions.
 - `delete_buckets`: Delete buckets and all contained data/files.
+
+The shipped [default user privileges](config.md#default_user_privileges) include `create_buckets` and `edit_buckets`, so new standard users can create buckets, manage their contents, and use Store Bucket actions. Deleting the bucket itself requires `delete_buckets`, which is not granted by default. Existing accounts keep their assigned privileges; administrators can grant bucket access directly or through a role.
 
 See [Privileges](privileges.md#buckets) for specifics. Listing and fetching typically requires only a valid session or API Key.
 

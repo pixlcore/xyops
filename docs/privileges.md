@@ -30,7 +30,7 @@ Delete alert definitions and remove their associated configuration.
 Create new data storage buckets for artifacts or structured data.
 
 ### edit_buckets
-Edit existing buckets, including metadata, data payload, and file lists.
+Edit existing buckets, including metadata, data payload, and file lists. This includes deleting individual files and emptying bucket contents; deleting the bucket itself requires `delete_buckets`.
 
 Also required to create, edit, or run events and workflows containing [Store Bucket](actions.md#store-bucket) actions, including inherited actions and nested workflows, and to resume or skip delays on these jobs. Category action updates containing Store Bucket require this privilege too. These checks apply even when the event was configured by an administrator or the account has no category or group restrictions.
 
