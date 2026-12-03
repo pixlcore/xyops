@@ -66,6 +66,7 @@ module.exports = {
 			require('./suites/test-workflow-replay.js').tests,
 			require('./suites/test-alerts.js').tests,
 			require('./suites/test-search.js').tests,
+			require('./suites/test-marketplace.js').tests,
 			require('./suites/test-search-privileges.js').tests,
 			require('./suites/test-scheduler.js').tests,
 			require('./suites/test-users.js').tests,

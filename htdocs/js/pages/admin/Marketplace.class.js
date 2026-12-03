@@ -788,6 +788,55 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 		Nav.go( type_def.page + '?id=' + installed.id );
 	}
 	
+	getProductReleaseNotes(version, releases) {
+		// Plugins without GitHub Releases get one simple placeholder, without
+		// version headings, dividers or an incomplete-history notice.
+		if (!releases.length) return '(No release notes provided.)';
+		
+		// Use the catalog's newest-first order, as tags need not follow semver
+		// and GitHub's release order may differ from the Marketplace listing.
+		var versions = this.product.versions;
+		var selected_idx = versions.indexOf(version);
+		var current = this.installed && this.installed.marketplace.version;
+		var current_idx = versions.indexOf(current);
+		var tags = [version];
+		var incomplete = !!this.installed && ((current_idx < 0) || (selected_idx < 0));
+		var html = '';
+		
+		// Only upgrades get cumulative notes.  First installs, reinstalls and
+		// downgrades show the selected release alone.  Exclude the installed tag.
+		if ((selected_idx >= 0) && (current_idx > selected_idx)) {
+			tags = versions.slice(selected_idx, current_idx);
+		}
+		
+		tags.forEach( function(tag) {
+			// Match exact tags, never GitHub's notion of the latest release.
+			var release = find_object( releases, { tag_name: tag } );
+			var heading = tag;
+			if (release && release.name && (release.name != tag)) heading += ': ' + release.name;
+			if (!release) incomplete = true;
+			
+			// Escape the heading and render each body separately, so third-party
+			// Markdown cannot swallow the heading or content of another release.
+			html += '<section class="mkt_release"><h3>' + encode_entities(heading) + '</h3>';
+			html += '<div class="markdown-body">';
+			html += (release && release.body && release.body.trim()) ? renderMarkdownText(release.body) : '(No release notes provided.)';
+			html += '</div></section>';
+		} );
+		
+		// Missing tags may be outside GitHub's response window, or may never
+		// have had a GitHub Release.  Don't imply that this history is complete.
+		if (incomplete) {
+			var url = 'https://github.com/' + this.product.id + '/releases';
+			var notice = ((current_idx < 0) && this.installed) ?
+				'The installed version is not in the Marketplace version list. Only the selected release is shown.' :
+				'Some release notes are unavailable in the fetched history.';
+			html = '<p>' + notice + ' <a href="' + escape_text_field_value(url) + '" target="_blank" rel="noopener">View release history on GitHub</a>.</p>' + html;
+		}
+		
+		return html;
+	}
+	
 	do_install_select_version() {
 		// install or upgrade thing
 		var self = this;
@@ -825,8 +874,8 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 		
 		// release notes
 		html += this.getFormRow({
-			label: '<span id="s_mkt_rel_notes_label"></span>',
-			content: `<div id="d_mkt_rel_notes" class="markdown-body" style="margin-top:1em">...</div>`
+			label: 'Release Notes:',
+			content: '<div id="d_mkt_rel_notes" class="markdown-body">...</div>'
 		});
 		
 		html += '</div>';
@@ -849,24 +898,13 @@ Page.Marketplace = class Marketplace extends Page.PageUtils {
 		
 		var release_data = null;
 		var change_release_version = function() {
-			// Match the exact version being installed, including Latest Stable.
+			// Resolve Latest Stable to the catalog tag, then render the range.
 			var rel = $('#fe_mkt_version').val() || product.versions[0];
-			
-			var release = find_object( release_data, { tag_name: rel } );
-			if (!release || !release.body || !release.body.trim()) {
-				$('#s_mkt_rel_notes_label').html( 'Release Notes' );
-				$('#d_mkt_rel_notes').css('margin-top', 0).html( '(No release notes provided.)' );
-				Dialog.autoResize();
-				return;
-			}
-			
-			// Render third-party notes safely and keep the release title as plain text.
-			var html = renderMarkdownText(release.body);
-			$('#s_mkt_rel_notes_label').text( (release.name || release.tag_name) + ' Release Notes:' );
+			var html = self.getProductReleaseNotes(rel, release_data);
 			
 			// Shorten raw URLs within this repo, keeping descriptive link labels intact.
 			var repo_url = 'https://github.com/' + product.id + '/';
-			$('#d_mkt_rel_notes').css('margin-top', '1em').html( html ).find('a[href]').attr('target', '_blank').each( function() {
+			$('#d_mkt_rel_notes').html( html ).find('a[href]').attr('target', '_blank').each( function() {
 				var $link = $(this);
 				var text = $link.text();
 				if ($link.attr('href').startsWith(repo_url) && text.startsWith(repo_url)) {

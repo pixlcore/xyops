@@ -786,6 +786,19 @@ body.dark div.maint_unit {
 	white-space: pre-wrap;
 }
 
+/* Keep each Marketplace release distinct while its notes use Markdown styling. */
+#d_mkt_rel_notes .mkt_release + .mkt_release {
+	margin-top: 24px;
+	padding-top: 24px;
+	border-top: 1px solid var(--border-color);
+}
+
+#d_mkt_rel_notes .mkt_release > h3 {
+	margin: 0 0 16px 0;
+	font-size: 1.1em;
+	color: var(--theme-color);
+}
+
 .markdown-body * {
 	box-sizing: border-box;
 }

@@ -156,7 +156,7 @@
 		"enabled": true,
 		"metadata_url": "https://raw.githubusercontent.com/pixlcore/xyops-marketplace/refs/heads/main/marketplace.json",
 		"repo_url_template": "https://raw.githubusercontent.com/[id]/refs/tags/[version]/[filename]",
-		"product_releases_url": "https://api.github.com/repos/[id]/releases",
+		"product_releases_url": "https://api.github.com/repos/[id]/releases?per_page=50",
 		"ttl": 3600
 	},
 	
