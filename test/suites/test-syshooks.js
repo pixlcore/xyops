@@ -134,6 +134,30 @@ function renderMail(args, format) {
 	});
 }
 
+function captureJobActionMail(job) {
+	// Exercise the real email action while capturing its template data instead of sending mail.
+	return new Promise((resolve, reject) => {
+		var captured = null;
+		var action = { condition: 'success', email: 'notice@example.com' };
+		var receiver = {
+			jobDetails: { [job.id]: { output: 'Job output' } },
+			getJobHookData() { return { display: {} }; },
+			loadMultipleUsers(ids, callback) { callback(null, []); },
+			appendMetaLog() {},
+			encodeEntities: Util.prototype.encodeEntities,
+			sendFancyMail(name, args, callback) {
+				captured = Tools.copyHash(args, true);
+				callback(null, '', []);
+			}
+		};
+		
+		Actions.prototype.runJobAction_email.call(receiver, job, action, function() {
+			if (action.code) return reject(new Error(action.description));
+			resolve(captured);
+		});
+	});
+}
+
 exports.tests = [
 	
 	async function test_activity_redacts_sensitive_headers(test) {
@@ -209,6 +233,50 @@ exports.tests = [
 		
 		assert.match(mime_headers, /^Importance: High$/mi);
 		assert.match(mime_headers, /^X-Priority: 1$/mi);
+	},
+	
+	async function test_job_action_email_sections_precede_legacy_content(test) {
+		// Mix rendered section formats and legacy output, including a deleted section.
+		// Titles and captions are plain text, while section bodies must retain their HTML.
+		var job = {
+			id: 'section-mail', completed: 1, code: 0,
+			sections: [
+				{ id: 'summary', type: 'html', title: '<em>Summary</em>', caption: '<em>Caption</em>', content: '<pre>Section text</pre>' },
+				{ id: 'deleted', delete: true, type: 'html', content: '<p>Deleted content</p>' },
+				{ id: 'table', type: 'html', content: '<table class="data_table" width="100%"><tbody><tr><td>Section table</td></tr></tbody></table>' }
+			],
+			table: { header: ['Legacy header'], rows: [['Legacy table']] },
+			html: { content: '<strong>Legacy HTML</strong>' }
+		};
+		var original = Tools.copyHash(job, true);
+		var args = await captureJobActionMail(job);
+		var expected_order = ['Section text', 'Section table', 'Legacy table', 'Legacy HTML'];
+		var previous = -1;
+		
+		for (var text of expected_order) {
+			var position = args.user_content.indexOf(text);
+			assert.ok(position > previous, text + ' appears in UI order');
+			previous = position;
+		}
+		assert.match(args.user_content, /<h4>&lt;em&gt;Summary&lt;\/em&gt;<\/h4>/);
+		assert.match(args.user_content, /<small>&lt;em&gt;Caption&lt;\/em&gt;<\/small>/);
+		assert.ok(args.user_content.includes(job.sections[0].content), 'preformatted content retains its HTML');
+		assert.ok(args.user_content.includes(job.sections[2].content), 'table content retains its HTML and attributes');
+		assert.doesNotMatch(args.user_content, /Deleted content/);
+		assert.deepEqual(job, original, 'email rendering leaves the job unchanged');
+	},
+	
+	async function test_job_action_email_sections_preserve_legacy_and_empty_output(test) {
+		// Jobs without visible sections keep the existing fallback and legacy output behavior.
+		for (var sections of [undefined, null, {}, [], [null, { id: 'deleted', delete: true }, { type: 'markdown', content: '**Unrendered**' }]]) {
+			var job = { id: 'empty-section-mail', completed: 1, sections };
+			var args = await captureJobActionMail(job);
+			assert.equal(args.user_content, 'n/a', 'no visible content uses the existing fallback');
+			
+			job.html = { content: '<p>Legacy only</p>' };
+			args = await captureJobActionMail(job);
+			assert.equal(args.user_content, '<p><p>Legacy only</p></p>', 'legacy output remains available without sections');
+		}
 	},
 	
 	async function test_job_system_hook_email_preserves_data(test) {
