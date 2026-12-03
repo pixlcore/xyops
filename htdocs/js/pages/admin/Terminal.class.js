@@ -227,7 +227,7 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 		];
 		
 		if (info.features?.termSend) welcome.push(
-			ansiColor( colors.gray, `Drag n' drop files to upload, or type ` ) +
+			ansiColor( colors.gray, `Drag & drop files to upload, or type ` ) +
 				ansiColor( colors.teal, ansiBold('xysend FILE') ) +
 				ansiColor( colors.gray, ' to download.' )
 		);
