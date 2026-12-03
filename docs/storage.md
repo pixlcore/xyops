@@ -208,7 +208,7 @@ Then shut down xyOps completely, and reconfigure your [Storage.AWS](config.md#st
 "S3": {
 	"connectTimeout": 5000,
 	"socketTimeout": 5000,
-	"maxAttempts": 50,
+	"maxAttempts": 10,
 	"keyPrefix": "xyops/",
 	"fileExtensions": true,
 	"params": {
@@ -283,7 +283,7 @@ Then shut down xyOps completely, and reconfigure your [Storage.AWS](config.md#st
 "S3": {
 	"connectTimeout": 5000,
 	"socketTimeout": 5000,
-	"maxAttempts": 50,
+	"maxAttempts": 10,
 	"keyPrefix": "xyops/",
 	"fileExtensions": true,
 	"params": {
@@ -403,7 +403,7 @@ Example setup:
 	"S3": {
 		"connectTimeout": 5000,
 		"socketTimeout": 5000,
-		"maxAttempts": 50,
+		"maxAttempts": 10,
 		"keyPrefix": "xyops/",
 		"fileExtensions": true,
 		"params": {
@@ -531,7 +531,7 @@ Example setup:
 	"S3": {
 		"connectTimeout": 5000,
 		"socketTimeout": 5000,
-		"maxAttempts": 50,
+		"maxAttempts": 10,
 		"keyPrefix": "xyops/",
 		"fileExtensions": true,
 		"params": {
