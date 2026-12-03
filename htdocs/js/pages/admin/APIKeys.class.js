@@ -441,8 +441,11 @@ Page.APIKeys = class APIKeys extends Page.PageUtils {
 			content: this.getFormMenuSingle({
 				id: 'fe_ak_status',
 				title: 'Select Status',
-				options: [[1,'Active'], [0,'Disabled']],
-				value: api_key.active
+				options: [
+					{ "id": "1", title: "Active", icon: "check-circle" },
+					{ "id": "0", title: "Disabled", icon: "cancel" }
+				],
+				value: '' + api_key.active
 			}),
 			caption: '&ldquo;Disabled&rdquo; means that the API Key remains in the system, but it cannot be used for any API calls.'
 		});

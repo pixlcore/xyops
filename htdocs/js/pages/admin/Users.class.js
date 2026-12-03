@@ -452,8 +452,11 @@ Page.Users = class Users extends Page.PageUtils {
 			content: this.getFormMenuSingle({
 				id: 'fe_eu_status',
 				title: 'Select Status',
-				options: [[1,'Active'], [0,'Suspended']],
-				value: user.active
+				options: [
+					{ "id": "1", title: "Active", icon: "check-circle" },
+					{ "id": "0", title: "Suspended", icon: "cancel" }
+				],
+				value: '' + user.active
 			}),
 			caption: '&ldquo;Suspended&rdquo; means that the account remains in the system, but the user cannot log in.'
 		});
