@@ -37,7 +37,7 @@ exports.tests = [
 			var imported = rows.find( row => row.key === 'global/api_keys/0' ).value.items;
 			var auth = new API();
 			auth.api_keys = imported;
-			auth.api = { logDebug() {} };
+			auth.logAPI = function() {};
 			auth.config = converter.config;
 			
 			// Check both the stored representation and authentication with each

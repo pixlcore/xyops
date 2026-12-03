@@ -80,7 +80,7 @@ function createMagicAPIFixture(type = 'event') {
 	api.config = { get: function() { return 'test-secret'; } };
 	api.api = { logError: function() {} };
 	api.requireMaster = function() { return true; };
-	api.logDebug = function() {};
+	api.logAPI = function() {};
 	api.stringValue = Util.prototype.stringValue;
 	api.launchJob = function(job, callback) {
 		jobs.push(job);
@@ -133,7 +133,7 @@ function createParamAPIFixture(type = 'event', admin = false) {
 	};
 	api.stringValue = Util.prototype.stringValue;
 	api.loadSession = function(args, callback) { callback(null, { username: user.username }, user); };
-	api.logDebug = api.logTransaction = api.putState = api.doUserBroadcastAllEvents = function() {};
+	api.logAPI = api.logTransaction = api.putState = api.doUserBroadcastAllEvents = function() {};
 	api.getClientInfo = function() { return {}; };
 	api.launchJob = function(job, callback) { jobs.push(job); callback(null, 'param_job'); };
 	api.storage = {

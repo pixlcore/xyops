@@ -67,7 +67,7 @@ exports.tests = [
 			requireSimpleSearchQuery() { assert.fail('privileged API invoked the simple-query gate'); },
 			loadSession(args, callback) { callback(null, {}, user); },
 			doError(code, description, callback) { callback({ code, description }); return false; },
-			setCacheResponse() {}, updateDailyStat() {}, forceNoCacheResponse() {}, logDebug() {},
+			setCacheResponse() {}, updateDailyStat() {}, forceNoCacheResponse() {}, logAPI() {},
 			unbase: { indexes: { jobs: { fields: [] } } },
 			unbaseSearch(index, query, params, callback) { captured = query; callback(null, { records: [], total: 0 }); },
 			dbSearchDelete(opts) { captured = opts.query; return { id: 'test-delete' }; },
@@ -258,7 +258,7 @@ exports.tests = [
 			unbase: { indexes: { jobs: index } },
 			requireMaster() { return true; },
 			requireValidUser() { return true; },
-			logDebug() {},
+			logAPI() {},
 			doError(code, description, callback) { callback({ code, description }); return false; },
 			forceNoCacheResponse() {},
 			dbSearchUpdate(opts) { captured = opts.query; return {}; }

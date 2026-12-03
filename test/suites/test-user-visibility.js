@@ -25,7 +25,7 @@ function makeEngine(users, roles = []) {
 		// Use local authentication so the login hook can check its SSO policy.
 		config: new Config({ SSO: { enabled: false } }),
 		usermgr: { normalizeUsername: username => username.toLowerCase(), sanitizeUser() {} },
-		emit() {}, logActivity() {}, logUserActivity() {}, logDebug() {}, logError() {},
+		emit() {}, logActivity() {}, logUserActivity() {}, logDebug() {}, logAPI() {}, logError() {},
 		requireMaster() { return true; },
 		getClientInfo(args, data) { return data; },
 		getInternalJobs() { return {}; },

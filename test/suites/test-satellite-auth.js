@@ -52,7 +52,7 @@ async function callJobAPI(method, params, use_api_key) {
 			callback(use_api_key ? null : new Error('No API key'), {}, {});
 		},
 		doError: function(code, description, callback) { callback({ code, description }); },
-		logDebug: function() {},
+		logAPI: function() {},
 		updateJobData: function() {},
 		storage: {
 			isBinaryKey: function() { return true; },

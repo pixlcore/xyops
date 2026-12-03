@@ -58,7 +58,7 @@ function runMockAdminExport(opts) {
 		};
 		admin.requireValidUser = function() { return true; };
 		admin.requirePrivilege = function() { return true; };
-		admin.logDebug = function() {};
+		admin.logAPI = function() {};
 		admin.logError = function() {};
 		
 		// Match the real internal-job behavior by removing convenience methods
