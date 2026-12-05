@@ -1,5 +1,32 @@
 # xyOps Changelog
 
+## Version v1.1.21
+
+> December 5, 2026
+
+- [`572c77cd`](https://github.com/pixlcore/xyops/commit/572c77cdf95d155e50f72927c1ecc6e08f368602): Version 1.1.21
+- [`a1787deb`](https://github.com/pixlcore/xyops/commit/a1787deb0eb98a5e2a78200b53a2a4f6fcc7bdcf): Docs: Clarify public file downloads and bucket URL tokens
+- [`65ae4388`](https://github.com/pixlcore/xyops/commit/65ae4388fa1d02901ab69777685b3f9e6c0a7873): Fix: Validate stored bucket file paths before deletion and replacement
+- [`14ea30e2`](https://github.com/pixlcore/xyops/commit/14ea30e2de3ffb0c1fbcb28d8f23aed62ebeb39a): Fix: Skip malformed stored secret associations
+- [`51e291ae`](https://github.com/pixlcore/xyops/commit/51e291aeded42133b78519bd0599d9932cf0be88): Fix: Enforce ownership when deleting job input files
+- [`d65c6528`](https://github.com/pixlcore/xyops/commit/d65c65284a9c2556de373031d12b6c908eadf02b): Fix: API: Massive overhaul of request validation across xyOps
+- [`6cdcd091`](https://github.com/pixlcore/xyops/commit/6cdcd0911b164673576dcdcbf8b30365f126e57f): Fix: UI Tweak: Add icons to API Key and User edit status menus.
+- [`af0605d3`](https://github.com/pixlcore/xyops/commit/af0605d35ecca4ff74c4df461afe6f5daf93cb0e): Fix: UI Tweak: Grammar in terminal banner message.
+- [`c5b54cf4`](https://github.com/pixlcore/xyops/commit/c5b54cf4155194b279ed881844e6069fd87a07a4): Doc: Storage: Change all sample S3 maxAttempts to 10, as per issue #438
+- [`8f5ee9e7`](https://github.com/pixlcore/xyops/commit/8f5ee9e7646854ae1c49ec03046c43f6e7019c10): Fix: Include user sections in job action emails
+- [`9020b0d9`](https://github.com/pixlcore/xyops/commit/9020b0d959567e9953137468f8532b4f7859e327): Fix: Route API debug logging through logAPI for consistent API.log output
+- [`dd92a097`](https://github.com/pixlcore/xyops/commit/dd92a0970ff3f328c84c6138c32a7006eb3e4cc4): Feature: Marketplace: Show cumulative release notes when upgrading plugins
+- [`923df8b2`](https://github.com/pixlcore/xyops/commit/923df8b25cdc1533c578cb98f0be5bb32c685e2c): Fix: Harden search query permission filtering
+- [`0828a222`](https://github.com/pixlcore/xyops/commit/0828a2221c550fd4ce27916b724109a587f9b0e4): Config: Grant new default users bucket create/edit privileges and update documentation
+- [`34bdfbd6`](https://github.com/pixlcore/xyops/commit/34bdfbd68435d9f3de03bca11405ebaf0d545790): Fix: Require edit_buckets for Store Bucket actions across events and workflows
+- [`33940bd5`](https://github.com/pixlcore/xyops/commit/33940bd5c337ff06c6de8f4053de5b9657a95fe6): Dep: Bump pixl-xyapp to v2.1.49 for fixes in query string parsing.
+- [`d45bf3d0`](https://github.com/pixlcore/xyops/commit/d45bf3d0b278d676f5a3b6ede2296acde471552e): Dep: Bump pixl-tools to v2.0.11 for fixes in query string parsing and composing.
+- [`1c945084`](https://github.com/pixlcore/xyops/commit/1c945084f1658c3dc84680d260ddf4862054a443): Fix: WebSocket message validation and contain handler exceptions
+- [`a68891b0`](https://github.com/pixlcore/xyops/commit/a68891b06d3855fb26745c0d5c8b36f73d7aca33): Fix: Allowlist event properties when copying events into jobs
+- [`08511290`](https://github.com/pixlcore/xyops/commit/0851129077775d6ad1a5539e32bd28afd5cda21f): Doc: Privileges: Document powerful privileges and access restrictions
+- [`d5e83355`](https://github.com/pixlcore/xyops/commit/d5e83355a166ea9a8b4b222f051dec9b8c2fe712): Fix: Enforce action target access and alert/channel restrictions
+- [`b3129faf`](https://github.com/pixlcore/xyops/commit/b3129faf2ca5ff89e2da950e162851276542d98b): Fix: Cronicle API key import hashing and display masks
+
 ## Version v1.1.20
 
 > December 1, 2026
