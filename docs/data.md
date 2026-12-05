@@ -2275,7 +2275,7 @@ A string identifying the action which took place.  Here is the list of possible 
 | `server_watch` | `A watch for [duration] was set on the server: [hostname]` |
 | `master_primary` | `Conductor server is now primary: [host]` |
 | `peer_add` | `Conductor server added to the network: [host]` |
-| `peer_disconnect` | `Conductor serfer disconnected from the network: [host]` |
+| `peer_disconnect` | `Conductor server disconnected from the network: [host]` |
 | `peer_command` | `Control command [commands] sent to conductor server: [host]` |
 | `state_update` | `Internal state updated: [description]` |
 | `internal_job` | `Internal job completed: [job.title]` |
