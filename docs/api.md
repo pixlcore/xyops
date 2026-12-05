@@ -1614,7 +1614,7 @@ The response to this API is a full HTML presentation containing the event parame
 
 File APIs upload user files, attach files to running jobs, upload job input files before launch, serve files, and delete files associated with a job. These endpoints are designed for both browser uploads and programmatic use; most require only a valid session or API Key, while job-specific operations may require additional privileges.
 
-Upload and deletion endpoints accept HTTP POST, PUT, or DELETE. Other methods return `405 Method Not Allowed` with an `Allow: POST, PUT, DELETE` response header. File viewing and downloading continue to support HTTP GET and HEAD.
+Upload and deletion endpoints accept HTTP POST, PUT, or DELETE. Other methods return `405 Method Not Allowed` with an `Allow: POST, PUT, DELETE` response header. The [public file download endpoint](#file) supports HTTP GET and HEAD.
 
 ### upload_files
 
@@ -1783,6 +1783,10 @@ GET /api/app/file/v1?path=...
 ```
 
 Serve a file from storage. This is a binary/streaming endpoint (not JSON). It supports full GET, HEAD, conditional requests via `ETag` and `If-Modified-Since`, and HTTP Range requests for partial content. You can access files by direct path under `/files/...`, or via `GET /api/app/file/v1?path=...`.
+
+Both forms are public. Anyone with the full URL can download the file without signing in or supplying an API Key. The endpoint serves a single file at its exact path and provides no directory listing.
+
+For bucket files, access is built into the URL path through a unique, randomly generated token. You need the full path, including that token, to download the file. See [Downloading Files By URL](buckets.md#downloading-files-by-url).
 
 Parameters (query):
 

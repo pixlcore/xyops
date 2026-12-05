@@ -108,13 +108,17 @@ This pattern is useful for fan-out/fan-in designs, optional branches, and long-l
 
 ## Downloading Files By URL
 
-Every bucket file includes a `path` (e.g., `files/bucket/<bucket_id>/<hash>/<filename>`). Prepend the app's base URL and a leading slash to download directly from the browser or via HTTP clients. Example:
+Bucket file downloads are public. Anyone with the full URL can download the file without signing in or supplying an API Key, just like a public Dropbox link. See [Dropbox shared link permissions](https://help.dropbox.com/share/set-link-permissions#allow-anyone-access-to-shared-links).
+
+Access is built into the URL path. Each new bucket file gets its own cryptographically random token, so the bucket ID and filename alone are insufficient to download the file.
+
+Every bucket file includes a `path` in the form `files/bucket/<bucket_id>/<token>/<filename>`. Prepend the app's base URL and a leading slash to download the file in a browser or HTTP client.
 
 ```
-GET https://your.xyops.example.com/files/bucket/bme4wi6pg35/bdY8zZ9nKynfFUb4xH6fA/report.csv
+GET https://your.xyops.example.com/files/bucket/bme4wi6pg35/suUpgQnmZnQXhd5vrZTw0nKA3IjHQXBBiTuIzsgV4Tc/report.csv
 ```
 
-These URLs have built-in authentication and are "stable" (i.e. permalinks) even if the files are replaced in the bucket (however, not if they are deleted and then re-added).
+Replacing a file keeps its URL. Deleting a file and adding it again generates a new URL.
 
 ## Programmatic Access
 
