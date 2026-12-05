@@ -3,6 +3,31 @@ const PixlRequest = require('pixl-request');
 
 exports.tests = [
 	
+	async function test_api_avatar_upload_and_lookup(test) {
+		let { data: uploaded } = await this.request.post( this.api_url + '/app/upload_avatar/v1', {
+			files: { file1: 'test/fixtures/rgb-ramp.png' }
+		});
+		assert.equal( JSON.parse(uploaded.toString()).code, 0, 'uploaded one avatar as the session user' );
+		
+		try {
+			const url = this.api_url + '/app/avatar/testuser.png';
+			for (const [suffix, width] of [['?size=32', 64], ['?size=64', 64], ['?size=128', 256], ['', 256]]) {
+				let { resp, data } = await this.request.get( url + suffix );
+				assert.equal( resp.headers['content-type'], 'image/png' );
+				assert.equal( data.readUInt32BE(16), width, 'served the expected avatar size' );
+			}
+			
+			for (const suffix of ['?size=64px', '?size=32&size=128', '?ttl=invalid']) {
+				let { data } = await this.request.get( url + suffix );
+				assert.equal( JSON.parse(data.toString()).code, 'api', 'rejected malformed avatar query' );
+			}
+		}
+		finally {
+			let { data } = await this.request.json( this.api_url + '/app/delete_avatar/v1', { username: 'testuser' } );
+			assert.equal( data.code, 0, 'removed the avatar fixture' );
+		}
+	},
+	
 	async function test_get_user_activity(test) {
 		// get user activity log
 		let { data } = await this.request.json( this.api_url + '/app/get_user_activity', {
@@ -12,6 +37,32 @@ exports.tests = [
 		assert.ok( data.code === 0, "successful api response" );
 		assert.ok( !!data.rows && Array.isArray(data.rows), "expected rows to be array" );
 		assert.ok( data.rows.length > 0, "expected at least one row" );
+		
+		let { data: page } = await this.request.json( this.api_url + '/app/get_user_activity/v1?offset=0&limit=1', false );
+		assert.equal( page.code, 0 );
+		assert.equal( page.rows.length, 1 );
+	},
+	
+	async function test_user_apis_reject_malformed_fields(test) {
+		for (const [api, params] of [
+			['get_user_activity', { offset: '-1' }],
+			['get_user_activity', { limit: '10px' }],
+			['get_user_activity', { limit: '9007199254740992' }],
+			['user_settings', { page_info: 'false' }],
+			['user_settings', { volume: 11 }],
+			['user_settings', { volume: '5' }],
+			['user_settings', { toast_max_stacked: 51 }],
+			['user_settings', { toast_max_unstacked: 1.00000001 }],
+			['user_settings', { timezone: 'Not/A_Time_Zone' }],
+			['user_settings', { filters: { hue: '0' } }],
+			['user_settings', { favorites: { events: {} } }],
+			['user_settings', { hot_keys: { 'Global-clickSave': false } }],
+			['user_settings', { searches: [{ name: 'Saved Search' }] }],
+			['logout_all', { password: ['incorrect'] }]
+		]) {
+			const { data } = await this.request.json( this.api_url + '/app/' + api + '/v1', params );
+			assert.equal( data.code, 'api', api + ' should reject malformed fields' );
+		}
 	},
 	
 	async function test_user_settings(test) {
@@ -71,12 +122,27 @@ exports.tests = [
 		// attempt the original bypass while also changing an ordinary preference;
 		// the preference should save, while both protected arrays remain unchanged
 		let { data:settings_data } = await limited_request.json( this.api_url + '/app/user_settings', {
+			username: 'UT_LIMITED_SETTINGS',
 			contrast: 'low',
+			volume: 2.5,
+			toast_max_stacked: 50,
+			toast_max_unstacked: 1,
+			page_info: false,
+			hot_keys: { 'Global-clickSave': ['Shift+KeyS'] },
+			searches: [{ name: 'Open Tickets', uri: 'Tickets?status=open', icon: '', count: true }],
+			integration_preferences: { compact: true },
 			categories: [],
 			groups: []
 		} );
 		assert.ok( settings_data.code === 0, "successful limited user settings update" );
 		assert.ok( settings_data.user.contrast === 'low', "ordinary user setting was updated" );
+		assert.equal( settings_data.user.volume, 2.5 );
+		assert.equal( settings_data.user.toast_max_stacked, 50 );
+		assert.equal( settings_data.user.toast_max_unstacked, 1 );
+		assert.equal( settings_data.user.username, 'ut_limited_settings' );
+		assert.equal( settings_data.user.page_info, false );
+		assert.deepEqual( settings_data.user.hot_keys, { 'Global-clickSave': ['Shift+KeyS'] } );
+		assert.equal( settings_data.user.searches[0].uri, 'Tickets?status=open' );
 		assert.deepEqual( settings_data.user.categories, ['general'], "category restrictions cannot be changed through user settings" );
 		assert.deepEqual( settings_data.user.groups, ['main'], "group restrictions cannot be changed through user settings" );
 		
@@ -86,6 +152,8 @@ exports.tests = [
 			username: 'ut_limited_settings'
 		} );
 		assert.ok( user_data.code === 0, "successful limited user fetch" );
+		assert.equal( user_data.user.username, 'ut_limited_settings' );
+		assert.deepEqual( user_data.user.integration_preferences, { compact: true } );
 		assert.deepEqual( user_data.user.categories, ['general'], "stored category restrictions were preserved" );
 		assert.deepEqual( user_data.user.groups, ['main'], "stored group restrictions were preserved" );
 		

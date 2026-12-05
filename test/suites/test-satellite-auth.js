@@ -44,7 +44,8 @@ async function callJobAPI(method, params, use_api_key) {
 		servers: { [server_id]: {} },
 		requireMaster: function() { return true; },
 		validateFiles: function() { return true; },
-		requireParams: function() { return true; },
+		requireParams: API.prototype.requireParams,
+		validateOptionalParams: API.prototype.validateOptionalParams,
 		requireValidUser: function() { return true; },
 		requirePrivilege: function() { return true; },
 		getComputedUser: function() { return { categories: [], groups: [] }; },
@@ -132,7 +133,7 @@ exports.tests = [
 			}
 			
 			// The existing privileged API key route does not need a satellite ID.
-			var data = await callJobAPI(method, { auth: 'privileged_api_key' }, true);
+			var data = await callJobAPI(method, { auth: 'privileged-api_key' }, true);
 			assert.equal(data.code, 0, 'API key authentication preserved');
 		}
 	}

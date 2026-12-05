@@ -3,6 +3,28 @@ const Tools = require('pixl-tools');
 const async = require('async');
 
 exports.tests = [
+	async function test_api_tickets_reject_malformed_fields(test) {
+		// Check known fields at the API boundary, including nested ticket data.
+		for (const [api, params] of [
+			['get_ticket', { num: '1.5' }],
+			['get_tickets', { ids: { 0: 'sample', length: 1 } }],
+			['get_tickets', { ids: [123] }],
+			['search_tickets', { sort_dir: 'desc' }],
+			['search_tickets', { count: 'yes' }],
+			['create_ticket', { json: '[]' }],
+			['create_ticket', { subject: 'Ticket', template: 'job' }],
+			['create_ticket', { subject: 'Ticket', body: {} }],
+			['create_ticket', { subject: 'Ticket', due: 'next week' }],
+			['create_ticket', { subject: 'Ticket', events: [null] }],
+			['create_ticket', { subject: 'Ticket', events: [{ id: 'sample', params: [] }] }],
+			['create_ticket', { subject: 'Ticket', cc: [false] }],
+			['add_ticket_change', { id: 'sample', change: { type: 'comment', body: [] } }],
+			['update_ticket_change', { id: 'sample', change_id: 'sample', delete: 'yes' }]
+		]) {
+			const { data } = await this.request.json( this.api_url + '/app/' + api + '/v1', params );
+			assert.equal( data.code, 'api', api + ' should reject malformed fields' );
+		}
+	},
 
     async function test_api_search_tickets_empty(test) {
         // search with a unique token expecting zero results
@@ -58,6 +80,29 @@ exports.tests = [
         this.ticket_id = data.ticket.id;
         this.ticket_num = data.ticket.num;
     },
+	
+	async function test_api_ticket_lookup_query_strings(test) {
+		// The UI requests a CSV ID list and flags arrive as strings in HTTP GET.
+		const query = '?ids=' + this.ticket_id + ',missing&verbose=false';
+		const { data } = await this.request.json( this.api_url + '/app/get_tickets/v1' + query, false );
+		assert.equal( data.code, 0 );
+		assert.equal( data.tickets[0].id, this.ticket_id );
+		assert.equal( data.tickets[0].body, undefined );
+		assert.ok( data.tickets[1].err );
+	},
+	
+	async function test_api_update_ticket_relative_due_and_custom_field(test) {
+		const { data } = await this.request.json( this.api_url + '/app/update_ticket/v1', {
+			id: this.ticket_id,
+			due: '7 days',
+			num: 0,
+			integration_reference: 'example-123'
+		});
+		assert.equal( data.code, 0 );
+		assert.ok( data.ticket.due > Tools.timeNow(true) );
+		assert.equal( data.ticket.num, this.ticket_num );
+		assert.equal( data.ticket.integration_reference, 'example-123' );
+	},
 
     async function test_api_get_ticket_by_id(test) {
         // fetch the new ticket by id
@@ -149,6 +194,7 @@ exports.tests = [
         let { data } = await this.request.json( this.api_url + '/app/update_ticket_change/v1', {
             id: this.ticket_id,
             change_id: this.ticket_change_id,
+            delete: 'false',
             change: { body: newBody }
         });
         assert.ok( data.code === 0, 'successful api response' );
@@ -168,6 +214,17 @@ exports.tests = [
         catch (err) { assert.ok(false, 'invalid JSON response for upload_user_ticket_files (neg)'); }
         assert.ok( !!data.code, 'expected error for missing files' );
     },
+
+	async function test_api_upload_user_ticket_files_to_editor(test) {
+		// The new-ticket editor can upload before there is a stored ticket.
+		const { data: raw } = await this.request.post( this.api_url + '/app/upload_user_ticket_files/v1', {
+			data: { json: JSON.stringify({ ticket: 'new', save: 'false' }) },
+			files: { file1: 'test/fixtures/rgb-ramp.png' }
+		});
+		const data = JSON.parse(raw.toString());
+		assert.equal( data.code, 0 );
+		assert.equal( data.files[0].ticket, 'new' );
+	},
 
     async function test_api_upload_user_ticket_files(test) {
         // upload file and attach to ticket

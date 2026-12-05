@@ -155,7 +155,7 @@ Page.Groups = class Groups extends Page.ServerUtils {
 		$rows.each( function(idx) {
 			var $row = $(this);
 			items.push({
-				id: $row.data('id'),
+				id: $row.attr('data-id'), // keep numeric-looking IDs as strings
 				sort_order: idx
 			});
 		});
@@ -627,7 +627,7 @@ Page.Groups = class Groups extends Page.ServerUtils {
 		group.title = $('#fe_eg_title').val().trim();
 		group.icon = $('#fe_eg_icon').val();
 		group.hostname_match = $('#fe_eg_match').val();
-		group.max_jobs_per_server = parseInt( $('#fe_eg_max_jobs_per_server').val() ) || 0;
+		group.max_jobs_per_server = Number( $('#fe_eg_max_jobs_per_server').val() );
 		group.notes = $('#fe_eg_notes').val();
 		
 		if (!group.title.length) {

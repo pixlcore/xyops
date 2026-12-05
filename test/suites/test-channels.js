@@ -123,12 +123,44 @@ exports.tests = [
 		assert.ok( !!data.code, "expected error for missing id" );
 	},
 
+	async function test_api_channel_validation(test) {
+		// Both write paths use the same field rules.
+		for (const [field, value] of [
+			['title', ['Bad Title']],
+			['enabled', 'false'],
+			['icon', {}],
+			['notes', 1],
+			['email', ['unit-test@example.com']],
+			['users', { length: 0 }],
+			['users', [123]],
+			['web_hook', 'https://example.com/hook'],
+			['run_event', ['target_event']],
+			['sound', 'other/alert.mp3'],
+			['max_per_day', -1],
+			['max_per_day', 1.5],
+			['max_per_day', '5']
+		]) {
+			let { data: created } = await this.request.json( this.api_url + '/app/create_channel/v1', {
+				title: 'Invalid Channel', [field]: value
+			});
+			assert.equal( created.code, 'api', 'create rejected invalid ' + field );
+			
+			let { data: updated } = await this.request.json( this.api_url + '/app/update_channel/v1', {
+				id: this.channel_id, [field]: value
+			});
+			assert.equal( updated.code, 'api', 'update rejected invalid ' + field );
+		}
+	},
+
 	async function test_api_update_channel(test) {
-		// update our channel
+		// Clear optional fields while preserving other fields in a sparse update.
 		let { data } = await this.request.json( this.api_url + '/app/update_channel/v1', {
 			id: this.channel_id,
 			title: 'UTCNL v2',
-			max_per_day: 5
+			users: [],
+			sound: '',
+			max_per_day: 5,
+			custom_data: { source: 'unit test' }
 		});
 		assert.ok( data.code === 0, "successful api response" );
 	},
@@ -139,6 +171,10 @@ exports.tests = [
 		assert.ok( data.code === 0, "successful api response" );
 		assert.ok( data.channel && data.channel.title === 'UTCNL v2', "unexpected channel title" );
 		assert.ok( data.channel.max_per_day === 5, "unexpected max_per_day" );
+		assert.deepEqual( data.channel.users, [] );
+		assert.equal( data.channel.sound, '' );
+		assert.equal( data.channel.notes, 'Created by unit tests' );
+		assert.deepEqual( data.channel.custom_data, { source: 'unit test' } );
 	},
 
 	async function test_api_delete_channel_missing_id(test) {

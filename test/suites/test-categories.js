@@ -88,7 +88,8 @@ exports.tests = [
 		let { data } = await this.request.json( this.api_url + '/app/update_category/v1', {
 			id: this.category_id,
 			title: 'UTC v2',
-			color: 'blue'
+			color: 'blue',
+			custom_data: { source: 'unit test' }
 		});
 		assert.ok( data.code === 0, "successful api response" );
 	},
@@ -117,8 +118,41 @@ exports.tests = [
 		assert.ok( data.code === 0, "successful api response" );
 		assert.ok( data.category && data.category.title === 'UTC v2', "unexpected category title" );
 		assert.ok( data.category.color === 'blue', "unexpected category color" );
+		assert.deepEqual( data.category.custom_data, { source: 'unit test' } );
 	},
 
+	async function test_api_multi_update_category_validation(test) {
+		const url = this.api_url + '/app/multi_update_category/v1';
+		const id = this.category_id;
+		
+		// Batch writes refresh the in-memory cache after responding.
+		const readCategory = () => new Promise( (resolve, reject) => {
+			this.storage.listFind( 'global/categories', { id }, (err, item) => err ? reject(err) : resolve(item) );
+		});
+		const before = Tools.copyHash( await readCategory(), true );
+		
+		for (const items of [
+			{ length: 1 },
+			[],
+			[null],
+			[{ id }],
+			[{ id, sort_order: -1 }],
+			[{ id, sort_order: 0.5 }],
+			[{ id, sort_order: before.sort_order + 1 }, { id: 'unused_test_category', sort_order: '0' }],
+			[{ id, sort_order: 0, title: 'Rejected bulk change' }],
+			[{ id, sort_order: 0, actions: [] }],
+			[{ id, sort_order: 0, custom_data: {} }]
+		]) {
+			let { data } = await this.request.json( url, { items } );
+			assert.equal( data.code, 'api', 'rejected malformed category batch' );
+		}
+		assert.deepEqual( await readCategory(), before, 'rejected batches left the category untouched' );
+		
+		let { data } = await this.request.json( url, { items: [{ id, sort_order: 0 }] } );
+		assert.equal( data.code, 0, 'accepted the UI reorder payload' );
+		assert.deepEqual( await readCategory(), { ...before, sort_order: 0 }, 'only the sort order changed' );
+	},
+	
 	async function test_api_delete_category_missing_id(test) {
 		// delete without id should error
 		let { data } = await this.request.json( this.api_url + '/app/delete_category/v1', {} );

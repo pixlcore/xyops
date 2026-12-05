@@ -406,7 +406,7 @@ Page.Events = class Events extends Page.PageUtils {
 	toggle_event_enabled(elem) {
 		// toggle event checkbox, actually do the enable/disable here, update row
 		var self = this;
-		var item = find_object( this.events, { id: $(elem).data('id') } );
+		var item = find_object( this.events, { id: $(elem).attr('data-id') } );
 		if (!item) return; // sanity
 		
 		if (config.alt_to_toggle && !app.lastClick.altKey) {
@@ -596,7 +596,7 @@ Page.Events = class Events extends Page.PageUtils {
 	
 	do_edit_event_from_list(elem) {
 		// edit event from list
-		var id = $(elem).data('event');
+		var id = $(elem).attr('data-event');
 		var event = find_object( this.events, { id } );
 		
 		if (event.type == 'workflow') Nav.go( '#Workflows?sub=edit&id=' + event.id );
@@ -605,7 +605,7 @@ Page.Events = class Events extends Page.PageUtils {
 	
 	do_run_event_from_list(elem) {
 		// run event from list
-		var id = $(elem).data('event');
+		var id = $(elem).attr('data-event');
 		var event = find_object( this.events, { id } );
 		this.doRunEvent( event );
 	}
@@ -646,7 +646,7 @@ Page.Events = class Events extends Page.PageUtils {
 	
 	go_hist_from_list(elem) {
 		// jump over to rev history for specific event
-		var id = $(elem).data('event');
+		var id = $(elem).attr('data-event');
 		Nav.go('Search?event=' + id);
 	}
 	

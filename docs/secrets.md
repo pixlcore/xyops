@@ -2,7 +2,7 @@
 
 ## Overview
 
-Secrets are encrypted "vaults" for sensitive configuration such as API keys, auth tokens, passwords, and similar credentials. Each secret contains one or more named variables (key/value pairs). xyOps stores the variable data encrypted at rest and only decrypts it in memory when needed at runtime.
+Secrets are encrypted "vaults" for sensitive configuration such as API keys, auth tokens, passwords, and similar credentials. Each vault can hold multiple named variables (key/value pairs). xyOps stores the variable data encrypted at rest and only decrypts it in memory when needed at runtime.
 
 Secrets can be granted (assigned) to events, categories, plugins, and web hooks:
 
@@ -63,7 +63,7 @@ When a job is part of a workflow, secrets assigned to both the sub-event and the
 
 ## Runtime Delivery
 
-- Jobs: Secret variables are injected into the job's process environment as `NAME=value` pairs just before launch. Variables follow POSIX naming rules (letters, digits and underscores; starting with a letter or underscore is recommended).
+- Jobs: Secret variables are injected into the job's process environment as `NAME=value` pairs just before launch. Variable names start with an ASCII letter or underscore. The remaining characters can be ASCII letters, digits, or underscores.
 - Web hooks: Secrets are available to the templating system via `{{ secrets.VAR_NAME }}` in hook URL, headers, and body templates.
 - HTTP Request Plugin: Secrets are expanded via a square-bracket macro `[secrets.VAR_NAME]` in the URL, request headers, and POST data fields.  See [Using Secrets in Requests](plugins.md#using-secrets-in-requests).
 - Decryption lifecycle: The encrypted data remains at rest until the exact moment it is needed. xyOps decrypts into memory, uses the values, and never persists them in plaintext.

@@ -1519,10 +1519,42 @@ exports.tests = [
 			assert.ok( data.jobs[0].id === this.job_id, "first allowed job retains its position" );
 			assert.ok( data.jobs[1].err && !data.jobs[1].id, "forbidden job uses a not-found placeholder" );
 			assert.ok( data.jobs[2].id === this.job_id, "duplicate allowed job retains its position" );
+			
+			// Match the UI's query-string encoding and check that field removal follows access checks.
+			let { data: raw } = await this.request.get( this.api_url + '/app/get_job/v1?id=' + this.job_id + '&remove=category,targets', key_opts );
+			let projected = JSON.parse(raw);
+			assert.equal( projected.code, 0, "restricted caller can project fields from an allowed job" );
+			assert.equal( projected.job.id, this.job_id );
+			assert.equal( 'category' in projected.job, false );
+			assert.equal( 'targets' in projected.job, false );
+			
+			let { data: raw_jobs } = await this.request.get( this.api_url + '/app/get_jobs/v1?ids=' + this.job_id + ',' + this.job_id + '&verbose=0', key_opts );
+			let listed = JSON.parse(raw_jobs);
+			assert.equal( listed.code, 0 );
+			assert.deepEqual( listed.jobs.map(job => job.id), [this.job_id, this.job_id] );
+			assert.equal( 'activity' in listed.jobs[0], false, "GET verbose=0 prunes heavy fields" );
 		}
 		finally {
 			await this.request.json( this.api_url + '/app/delete_api_key/v1', { id: key_id } );
 			delete this.simple_job_id;
+		}
+	},
+	
+	async function test_job_api_rejects_malformed_request_fields(test) {
+		// Exercise fields whose container or member types previously passed through to job operations.
+		for (let [method, params] of [
+			['get_active_jobs', { limit: '10rows' }],
+			['get_job', { remove: [42] }],
+			['get_jobs', { ids: { 0: this.job_id, length: 1 } }],
+			['get_jobs', { ids: [42] }],
+			['update_active_job', { params: [] }],
+			['job_skip_delay', { node: ['n123'] }],
+			['manage_job_tags', { tags: [42] }],
+			['manage_job_tickets', { tickets: [42] }],
+			['resume_job', { redirect: ['n123'] }]
+		]) {
+			let { data } = await this.request.json( this.api_url + '/app/' + method + '/v1', { id: this.job_id, ...params } );
+			assert.equal( data.code, 'api', "invalid field rejected in " + method );
 		}
 	},
 	

@@ -3,6 +3,7 @@ const EventEmitter = require('node:events');
 const WebSocket = require('ws');
 const Communication = require('../../lib/comm.js');
 const Multi = require('../../lib/multi.js');
+const Engine = require('../../lib/engine.js');
 
 // Cover valid JSON with invalid protocol shapes, including each command that
 // can inspect data before authentication.  None should enter a command handler.
@@ -34,6 +35,55 @@ function createListener() {
 }
 
 exports.tests = [
+	async function test_master_register_accepts_both_auth_protocols(test) {
+		var conductor = Object.create(Engine.prototype);
+		var host = 'conductor.example';
+		var version = 1;
+		conductor.master = false;
+		conductor.config = { get: () => 'test-secret', getPath: () => version };
+		conductor.api = { logError() {} };
+		
+		for (version of [1, 2]) {
+			var params = { host, auth: conductor.getPeerAuthToken(host) };
+			var data = await new Promise(resolve => conductor.api_master_register({ request: { method: 'POST' }, params }, resolve));
+			assert.deepEqual(data, { code: 0, master: false });
+		}
+		
+		for (var params of [{ host: [host], auth: 'test' }, { host, auth: ['test'] }]) {
+			var data = await new Promise(resolve => conductor.api_master_register({ request: { method: 'POST' }, params }, resolve));
+			assert.equal(data.code, 'api');
+		}
+	},
+	
+	async function test_master_command_validates_argument_list(test) {
+		var conductor = Object.create(Engine.prototype);
+		var host = 'peer.example';
+		var sent = [];
+		Object.assign(conductor, {
+			master: true,
+			hostID: 'primary.example',
+			api: { logError() {} },
+			peers: [{ id: host, socket: { connected: true, send: (cmd, data) => sent.push({ cmd, data }) } }],
+			loadSession: (args, callback) => callback(null, {}, { username: 'testuser' }),
+			requireAdmin: () => true,
+			logMulti() {},
+			logTransaction() {}
+		});
+		
+		for (var [commands, code] of [
+			[{ 0: 'restart', length: 1 }, 'api'],
+			[['upgrade', 123], 'api'],
+			[['restart', 'unused'], 'master'],
+			[['upgrade', 'v1.2.3', 'unused'], 'master'],
+			[['upgrade', 'v1.2.3'], 0]
+		]) {
+			var args = { request: { method: 'POST' }, params: { host, commands } };
+			var data = await new Promise(resolve => conductor.api_master_command(args, resolve));
+			assert.equal(data.code, code);
+		}
+		assert.deepEqual(sent, [{ cmd: 'masterCommand', data: { host, commands: ['upgrade', 'v1.2.3'] } }]);
+	},
+	
 	function test_socket_rejects_malformed_frames(test) {
 		var { conductor, ws } = createListener();
 		var socket = Object.values(conductor.sockets)[0];

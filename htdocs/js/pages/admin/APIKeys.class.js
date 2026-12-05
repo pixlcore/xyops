@@ -445,7 +445,7 @@ Page.APIKeys = class APIKeys extends Page.PageUtils {
 					{ "id": "1", title: "Active", icon: "check-circle" },
 					{ "id": "0", title: "Disabled", icon: "cancel" }
 				],
-				value: '' + api_key.active
+				value: api_key.active ? '1' : '0'
 			}),
 			caption: '&ldquo;Disabled&rdquo; means that the API Key remains in the system, but it cannot be used for any API calls.'
 		});
@@ -588,7 +588,7 @@ Page.APIKeys = class APIKeys extends Page.PageUtils {
 		api_key.description = $('#fe_ak_desc').val();
 		api_key.privileges = array_to_hash_keys( $('#fe_ak_privs').val(), true );
 		api_key.roles = $('#fe_ak_roles').val();
-		api_key.max_per_sec = parseInt( $('#fe_ak_limit').val() );
+		api_key.max_per_sec = Number( $('#fe_ak_limit').val() );
 		
 		api_key.expires = $('#fe_ak_expires').val();
 		if (api_key.expires.length) {

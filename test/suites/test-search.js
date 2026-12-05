@@ -31,6 +31,55 @@ exports.tests = [
 		assert.ok( data.list && (data.list.length > 25), "expected list length to be greater than limit" );
 	},
 	
+	async function test_api_search_get_options(test) {
+		// CLI and UI requests send pagination and projection in the query string.
+		let { data } = await this.request.json( this.api_url + '/app/search_jobs/v1?query=*&limit=1&offset=0&sort_dir=-1&select=id,code', false );
+		assert.equal( data.code, 0 );
+		assert.equal( data.rows.length, 1 );
+		assert.deepEqual( Object.keys(data.rows[0]).sort(), ['code', 'id'] );
+		
+		// Seed one day so the graph request has history even on a fresh test database.
+		let stats = { id: 'unit_search_stats', currentDay: { timeStart: Tools.timeNow(true) - 86400 } };
+		await new Promise( (resolve, reject) => {
+			this.storage.listPush( 'global/stats', stats, err => err ? reject(err) : resolve() );
+		});
+		try {
+			let url = this.api_url + '/app/search_stat_history/v1?offset=-1&limit=1&path=currentDay&current_day=';
+			let { data: history } = await this.request.json( url + 'false', false );
+			let { data: current } = await this.request.json( url + 'true', false );
+			assert.equal( history.code, 0 );
+			assert.equal( current.code, 0 );
+			assert.equal( history.items.length, 1 );
+			assert.equal( current.items.length, 2 );
+		}
+		finally {
+			await new Promise( (resolve, reject) => {
+				this.storage.listFindDelete( 'global/stats', { id: stats.id }, err => err ? reject(err) : resolve() );
+			});
+		}
+	},
+	
+	async function test_api_search_request_validation(test) {
+		for (let [endpoint, params] of [
+			['search_jobs', { select: [42] }],
+			['search_servers', { limit: '12rows' }],
+			['search_alerts', { sort_dir: 2 }],
+			['search_snapshots', { verbose: 'yes' }],
+			['search_activity', { query: [] }],
+			['search_revision_history', { type: ['events'] }],
+			['search_stat_history', { path: 1 }],
+			['marketplace', { query: [] }],
+			['marketplace', { tags: [1] }],
+			['bulk_search_export', { index: 'jobs', format: 'csv', columns: [] }],
+			['admin_search_logs', { log: 'xyOps', rows: 10, cols: {} }],
+			['admin_search_logs', { log: 'xyOps', rows: 10, date: '2026-02-30' }],
+			['admin_search_logs', { log: 'xyOps', rows: 10, regex: true, match: '[' }]
+		]) {
+			let { data } = await this.request.json( this.api_url + '/app/' + endpoint + '/v1', params );
+			assert.equal( data.code, 'api', 'invalid search options receive an API error from ' + endpoint );
+		}
+	},
+	
 	async function test_api_search_jobs_event(test) {
 		// job search for specific event
 		let { data } = await this.request.json( this.api_url + '/app/search_jobs/v1', {

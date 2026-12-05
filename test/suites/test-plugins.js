@@ -82,6 +82,26 @@ exports.tests = [
 			assert.match( data.description, item.error, 'expected ' + item.param.id + ' value validation error' );
 		}
 	},
+	
+	async function test_api_plugin_definition_shapes(test) {
+		const definition = { title: 'Invalid Plugin', type: 'event', command: '[shell-plugin]' };
+		const toolset = (tools) => [{ id: 'actions', type: 'toolset', title: 'Actions', data: { tools } }];
+		
+		for (const props of [
+			{ title: ['Invalid Plugin'] },
+			{ command: ['[shell-plugin]'] },
+			{ groups: [42] },
+			{ params: null },
+			{ params: [null] },
+			{ params: [{ id: 'foo', type: 'text', title: 'Foo', value: '', caption: [] }] },
+			{ params: toolset('invalid') },
+			{ params: toolset([null]) },
+			{ params: toolset([{ id: 'tool', title: 'Tool', fields: [null] }]) }
+		]) {
+			let { data } = await this.request.json( this.api_url + '/app/create_plugin/v1', { ...definition, ...props } );
+			assert.equal( data.code, 'api', 'malformed plugin definition receives a validation error' );
+		}
+	},
 
     async function test_api_create_plugin(test) {
         // create new plugin
@@ -142,13 +162,22 @@ exports.tests = [
 		assert.ok( !!data.code, 'expected error for select parameter with a null value' );
 		assert.match( data.description, /Value must be a string/, 'expected select value validation error' );
 	},
+	
+	async function test_api_update_plugin_invalid_command(test) {
+		let { data } = await this.request.json( this.api_url + '/app/update_plugin/v1', {
+			id: this.plugin_id, command: false
+		});
+		assert.equal( data.code, 'api', 'an update cannot store a non-string command' );
+	},
 
     async function test_api_update_plugin(test) {
         // update our plugin
         let { data } = await this.request.json( this.api_url + '/app/update_plugin/v1', {
             id: this.plugin_id,
             title: 'UTP v2',
-            enabled: false
+            enabled: false,
+			format: '',
+			custom_data: { unit_test: true }
         });
         assert.ok( data.code === 0, 'successful api response' );
     },
@@ -159,6 +188,7 @@ exports.tests = [
         assert.ok( data.code === 0, 'successful api response' );
         assert.ok( data.plugin && data.plugin.title === 'UTP v2', 'unexpected plugin title' );
         assert.ok( data.plugin.enabled === false, 'unexpected plugin enabled flag' );
+		assert.deepEqual( data.plugin.custom_data, { unit_test: true }, 'the update preserves custom properties' );
     },
 
     async function test_api_delete_plugin_missing_id(test) {

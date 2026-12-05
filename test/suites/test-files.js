@@ -3,6 +3,20 @@ const API = require('../../lib/api.js');
 
 exports.tests = [
 	
+	async function test_api_term_file_validates_upload_shape(test) {
+		var url = this.api_url + '/app/term_file/v1';
+		var fixture = 'test/fixtures/rgb-ramp.png';
+		var params = { tid: 'term1', sid: 'server1', auth: 'test' };
+		var { data } = await this.request.post(url, {
+			data: params,
+			files: { file1: fixture, file2: fixture }
+		});
+		assert.match(JSON.parse(data.toString()).description, /Exactly one file/);
+		
+		var { data } = await this.request.post(url, { data: params, files: { file1: fixture } });
+		assert.match(JSON.parse(data.toString()).description, /Malformed parameter value: auth/);
+	},
+	
 	async function test_api_file_mutations_require_write_methods(test) {
 		// Exercise both API URL forms with an authenticated client.  Even requests
 		// with valid query parameters must fail before validation or authentication.
@@ -96,6 +110,19 @@ exports.tests = [
 		}
 	},
 
+	async function test_api_upload_job_file_validation(test) {
+		const url = this.api_url + '/app/upload_job_file/v1';
+		const fixture = 'test/fixtures/rgb-ramp.png';
+		for (const files of [{ extra: fixture }, { file1: fixture, extra: fixture }]) {
+			let { data } = await this.request.post(url, { data: { id: 'jtest', auth: 'test' }, files });
+			assert.match( JSON.parse(data.toString()).description, /exactly one file in the file1 field/ );
+		}
+		let { data } = await this.request.post(url, {
+			data: { id: 'jtest', auth: 'test', server: ' ' }, files: { file1: fixture }
+		});
+		assert.equal( JSON.parse(data.toString()).code, 'api', 'rejected an invalid server ID' );
+	},
+
 	async function test_api_file_view_direct(test) {
 		// view file via absolute URL
 		let { resp, data } = await this.request.get( this.uploaded_file_url );
@@ -115,6 +142,27 @@ exports.tests = [
 		assert.ok( resp.statusCode === 200, "HTTP 200 for file via API" );
 		assert.ok( resp.headers['content-type'] && resp.headers['content-type'].includes('image/png'), "content-type image/png (api)" );
 		assert.ok( data && data.length > 0, "received file data (api)" );
+		
+		let legacy = await this.request.get(this.api_url + '/app/file/' + rel);
+		assert.equal( legacy.resp.statusCode, 200, 'file path in the URL still works' );
+		assert.deepEqual( legacy.data, data );
+	},
+	
+	async function test_api_file_download_parameters(test) {
+		const url = this.uploaded_file_url;
+		const api = this.api_url + '/app/file/v1';
+		const path = encodeURIComponent(new URL(url).pathname.slice('/files/'.length));
+		for (const invalid of [api, api + '?path=' + path + '&path=' + path, url + '?download=one&download=two']) {
+			let { resp } = await this.request.get(invalid);
+			assert.equal( resp.statusCode, 400, 'rejected invalid file parameters' );
+		}
+		
+		let { resp } = await this.request.get(url + '?download=1');
+		assert.equal( resp.headers['content-disposition'], 'attachment; filename="rgb-ramp.png"' );
+		let quoted = await this.request.get(url + '?download=' + encodeURIComponent('image "copy".png'));
+		assert.equal( quoted.resp.headers['content-disposition'], 'attachment; filename="image \\"copy\\".png"' );
+		let unicode = await this.request.get(url + '?download=' + encodeURIComponent('画像.png'));
+		assert.match( unicode.resp.headers['content-disposition'], /filename\*=UTF-8''%E7%94%BB%E5%83%8F\.png$/ );
 	},
 	
 	async function test_api_file_head_and_range(test) {
@@ -127,6 +175,14 @@ exports.tests = [
 		var result = await this.request.get(this.uploaded_file_url, { headers: { Range: 'bytes=0-3' } });
 		assert.equal(result.resp.statusCode, 206, 'GET still serves partial content');
 		assert.deepEqual(Array.from(result.data), [ 0x89, 0x50, 0x4e, 0x47 ], 'range contains the PNG signature');
+		
+		let suffix = await this.request.get(this.uploaded_file_url, { headers: { Range: 'bytes=-4' } });
+		assert.equal( suffix.resp.statusCode, 206 );
+		assert.equal( suffix.data.length, 4 );
+		for (const range of ['bytes=-', 'bytes=5-4', 'bytes=0-9007199254740992']) {
+			let { resp } = await this.request.get(this.uploaded_file_url, { headers: { Range: range } });
+			assert.equal( resp.statusCode, 416, 'rejected invalid range' );
+		}
 	}
 
 ];

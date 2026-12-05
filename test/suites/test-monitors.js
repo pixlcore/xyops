@@ -63,7 +63,9 @@ exports.tests = [
 			suffix: '%',
 			display: true,
 			min_vert_scale: 100,
-			groups: []
+			groups: [],
+			delta_min_value: false,
+			custom_data: { unit_test: true }
 		});
 		assert.ok( data.code === 0, 'successful api response' );
 		assert.ok( data.monitor && data.monitor.id, 'expected monitor in response' );
@@ -76,6 +78,7 @@ exports.tests = [
 		assert.ok( data.code === 0, 'successful api response' );
 		assert.ok( data.monitor && data.monitor.id === this.monitor_id, 'monitor id unexpected' );
 		assert.ok( data.monitor.title === 'CPU Usage % (UT)', 'unexpected monitor title' );
+		assert.deepEqual( data.monitor.custom_data, { unit_test: true }, 'custom monitor fields are saved' );
 	},
 
 	async function test_api_update_monitor_missing_id(test) {
@@ -89,7 +92,8 @@ exports.tests = [
 		let { data } = await this.request.json( this.api_url + '/app/update_monitor/v1', {
 			id: this.monitor_id,
 			notes: 'unit test notes',
-			suffix: '% CPU'
+			suffix: '% CPU',
+			min_vert_scale: null // older monitor forms sent null for a blank scale
 		});
 		assert.ok( data.code === 0, 'successful api response' );
 	},
@@ -100,6 +104,37 @@ exports.tests = [
 		assert.ok( data.code === 0, 'successful api response' );
 		assert.ok( data.monitor && data.monitor.notes === 'unit test notes', 'unexpected monitor notes' );
 		assert.ok( data.monitor.suffix === '% CPU', 'unexpected monitor suffix' );
+		assert.equal( data.monitor.min_vert_scale, 0, 'a legacy blank scale selects automatic scaling' );
+	},
+	
+	async function test_api_update_monitor_keeps_expression_on_validation_error(test) {
+		const id = this.monitor_id;
+		const before = this.xy.expressionCache[id];
+		assert.ok( before, 'monitor has a compiled expression' );
+		
+		let { data } = await this.request.json( this.api_url + '/app/update_monitor/v1', {
+			id, source: '42', data_match: '['
+		});
+		assert.equal( data.code, 'monitor', 'invalid data_match rejects the update' );
+		assert.equal( this.xy.expressionCache[id], before, 'the previous expression stays active' );
+	},
+	
+	async function test_api_monitor_field_validation(test) {
+		const definition = { title: 'Unit Test Monitor', source: 'cpu.currentLoad', data_type: 'float' };
+		for (const [method, params] of [
+			['create_monitor', { ...definition, title: ['Unit Test Monitor'] }],
+			['create_monitor', { ...definition, groups: [42] }],
+			['update_monitor', { id: this.monitor_id, source: '' }],
+			['update_monitor', { id: this.monitor_id, min_vert_scale: '100' }],
+			['update_monitor', { id: this.monitor_id, delta_min_value: true }],
+			['test_monitor', { ...definition, server: 'satunit1', data_type: 'unknown' }],
+			['get_quickmon_data', { server: ['satunit1'] }],
+			['get_latest_monitor_data', { server: 'satunit1', sys: 'hourly', limit: [3] }],
+			['get_historical_monitor_data', { server: 'satunit1', sys: 'hourly', date: '9007199254740992', limit: 3 }]
+		]) {
+			let { data } = await this.request.json( this.api_url + '/app/' + method + '/v1', params );
+			assert.equal( data.code, 'api', 'rejected malformed request to ' + method );
+		}
 	},
 
 	async function test_api_test_monitor(test) {
@@ -183,6 +218,15 @@ exports.tests = [
 		// Expect at least one record; if this fails, mock data may not be indexed yet
 		assert.ok( Array.isArray(data.rows), 'expected rows array' );
 		assert.ok( data.rows.length >= 1, 'expected at least one historical row' );
+		
+		// A GET range ending just before the first entry has no rows.
+		const first = await new Promise( (resolve, reject) => {
+			this.storage.listGet( 'timeline/satunit1/hourly', 0, 1, (err, items) => err ? reject(err) : resolve(items[0]) );
+		});
+		const system = Tools.findObject(this.xy.systems, { id: 'hourly' });
+		const date = (first.epoch_div - 1) * system.epoch_div;
+		let { data: raw } = await this.request.get( this.api_url + '/app/get_historical_monitor_data/v1?server=satunit1&sys=hourly&limit=1&date=' + date );
+		assert.deepEqual( JSON.parse(raw), { code: 0, rows: [] } );
 	},
 	
 	async function test_monitor_data_group_restrictions(test) {
@@ -244,6 +288,37 @@ exports.tests = [
 		}
 	},
 
+	async function test_api_multi_update_monitor_validation(test) {
+		const url = this.api_url + '/app/multi_update_monitor/v1';
+		const id = this.monitor_id;
+		
+		// Batch writes refresh the in-memory cache after responding.
+		const readMonitor = () => new Promise( (resolve, reject) => {
+			this.storage.listFind( 'global/monitors', { id }, (err, item) => err ? reject(err) : resolve(item) );
+		});
+		const before = Tools.copyHash( await readMonitor(), true );
+		
+		for (const items of [
+			{ length: 1 },
+			[],
+			[null],
+			[{ id }],
+			[{ id, sort_order: -1 }],
+			[{ id, sort_order: 0.5 }],
+			[{ id, sort_order: before.sort_order + 1 }, { id: 'unused_test_monitor', sort_order: '0' }],
+			[{ id, sort_order: before.sort_order + 1, source: '42' }]
+		]) {
+			let { data } = await this.request.json( url, { items } );
+			assert.equal( data.code, 'api', 'rejected malformed monitor batch' );
+		}
+		assert.deepEqual( await readMonitor(), before, 'rejected batches left the monitor untouched' );
+		
+		const sort_order = before.sort_order + 1;
+		let { data } = await this.request.json( url, { items: [{ id, sort_order }] } );
+		assert.equal( data.code, 0, 'accepted the UI reorder payload' );
+		assert.deepEqual( await readMonitor(), { ...before, sort_order }, 'only the sort order changed' );
+	},
+	
 	async function test_api_delete_monitor_missing_id(test) {
 		// delete without id should error
 		let { data } = await this.request.json( this.api_url + '/app/delete_monitor/v1', {} );
@@ -267,11 +342,6 @@ exports.tests = [
 		let { data } = await this.request.json( this.api_url + '/app/get_monitor/v1', { id: this.monitor_id } );
 		assert.ok( !!data.code, 'expected error for missing monitor' );
 		delete this.monitor_id;
-	},
-
-	async function test_api_stub_multi_update_monitor(test) {
-		// stubbed: skip multi_update_monitor
-		assert.ok(true, 'stub multi_update_monitor');
 	}
 
 ];

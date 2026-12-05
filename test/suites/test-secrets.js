@@ -113,6 +113,60 @@ exports.tests = [
         assert.ok( !!Tools.findObject(data.fields, { name: 'API_URL', value: 'https://api.local' }), 'expected API_URL value' );
     },
 
+	async function test_api_secret_request_validation(test) {
+		const id = this.secret_id;
+		const get_url = this.api_url + '/app/get_secret/v1';
+		const { data: before } = await this.request.json( get_url, { id } );
+		assert.equal( before.code, 0 );
+		
+		for (const props of [
+			{ title: ['Invalid Vault'] },
+			{ enabled: 'false' },
+			{ plugins: 'shellplug' },
+			{ events: [42] },
+			{ fields: { length: 0 } },
+			{ fields: [null] },
+			{ fields: [{ name: '1KEY', value: 'test' }] },
+			{ fields: [{ name: 'KEY' }] },
+			{ fields: [{ name: 'KEY', value: 42 }] },
+			{ fields: [{ name: 'KEY', value: 'first\x00second' }] },
+			{ fields: [{ name: 'KEY', value: 'first' }, { name: 'KEY', value: 'second' }] }
+		]) {
+			let created = await this.request.json( this.api_url + '/app/create_secret/v1', { title: 'Invalid Vault', ...props } );
+			assert.equal( created.data.code, 'api', 'malformed vault creation receives a validation error' );
+			let updated = await this.request.json( this.api_url + '/app/update_secret/v1', { id, ...props } );
+			assert.equal( updated.data.code, 'api', 'malformed vault update receives a validation error' );
+		}
+		
+		const { data: after } = await this.request.json( get_url, { id } );
+		assert.deepEqual( after.secret, before.secret, 'rejected updates leave vault metadata intact' );
+	},
+	
+	async function test_api_secret_field_replacement(test) {
+		const id = this.secret_id;
+		const update_url = this.api_url + '/app/update_secret/v1';
+		const get_url = this.api_url + '/app/get_secret/v1';
+		const decrypt_url = this.api_url + '/app/decrypt_secret/v1';
+		const fields = [{ name: 'EMPTY', value: '' }, { name: 'MULTILINE', value: 'first\nsecond\n' }];
+		
+		let updated = await this.request.json( update_url, { id, fields } );
+		assert.equal( updated.data.code, 0 );
+		let edited = await this.request.json( update_url, { id, notes: 'Metadata edit', names: ['STALE_NAME'], custom_data: { unit_test: true } } );
+		assert.equal( edited.data.code, 0 );
+		let { data: metadata } = await this.request.json( get_url, { id } );
+		assert.deepEqual( metadata.secret.names, ['EMPTY', 'MULTILINE'], 'metadata saves preserve the derived field names' );
+		assert.deepEqual( metadata.secret.custom_data, { unit_test: true } );
+		let { data: decrypted } = await this.request.json( decrypt_url, { id } );
+		assert.deepEqual( decrypted.fields, fields, 'empty and multiline strings round-trip exactly' );
+		
+		let cleared = await this.request.json( update_url, { id, fields: [] } );
+		assert.equal( cleared.data.code, 0 );
+		let { data: empty } = await this.request.json( get_url, { id } );
+		assert.deepEqual( empty.secret.names, [] );
+		let { data: decrypted_empty } = await this.request.json( decrypt_url, { id } );
+		assert.deepEqual( decrypted_empty.fields, [] );
+	},
+	
     async function test_api_delete_secret_missing_id(test) {
         // delete without id should error
         let { data } = await this.request.json( this.api_url + '/app/delete_secret/v1', {} );

@@ -160,7 +160,8 @@ exports.tests = [
 		// update our alert (shallow merge)
 		let { data } = await this.request.json( this.api_url + '/app/update_alert/v1', {
 			"id": this.alert_id,
-			"notes": "unit test notes"
+			"notes": "unit test notes",
+			"custom_data": { "source": "unit test" }
 		});
 		assert.ok( data.code === 0, "successful api response" );
 	},
@@ -180,6 +181,22 @@ exports.tests = [
 		assert.ok( !!data.alert, "expected alert in response" );
 		assert.ok( data.alert.id == this.alert_id, "alert id unexpected" );
 		assert.ok( data.alert.notes == "unit test notes", "unexpected alert notes" );
+		assert.deepEqual( data.alert.custom_data, { source: 'unit test' }, "custom alert properties are preserved" );
+	},
+	
+	async function test_api_update_alert_rejects_invalid_data(test) {
+		const url = this.api_url + '/app/update_alert/v1';
+		for (const [key, value] of [['enabled', 'false'], ['samples', 0], ['groups', ['main', 1]], ['actions', null], ['expression', '']]) {
+			let { data } = await this.request.json( url, { id: this.alert_id, [key]: value } );
+			assert.equal( data.code, 'api', 'invalid ' + key + ' rejected' );
+		}
+		
+		// A valid replacement expression must not become live when a later
+		// syntax check rejects the update.
+		const previous = this.xy.expressionCache[this.alert_id];
+		let { data } = await this.request.json( url, { id: this.alert_id, expression: 'false', message: '{{ @ }}' } );
+		assert.equal( data.code, 'alert', 'invalid message macro rejected' );
+		assert.equal( this.xy.expressionCache[this.alert_id], previous, 'live expression is preserved' );
 	},
 	
 	async function test_api_test_alert(test) {
@@ -311,6 +328,29 @@ exports.tests = [
 		
 		this.alert_invocation_id = db_alert.id;
 		this.alert_invocation_groups = db_alert.groups;
+	},
+	
+	async function test_alert_invocation_validates_ids_and_tickets(test) {
+		const lookup_url = this.api_url + '/app/get_alert_invocations/v1';
+		const tickets_url = this.api_url + '/app/manage_alert_invocation_tickets/v1';
+		const id = this.alert_invocation_id;
+		let { data } = await this.request.json( lookup_url, { ids: [id, 1] } );
+		assert.equal( data.code, 'api', 'non-string invocation ID rejected' );
+		
+		for (const tickets of [[false], { length: 0 }]) {
+			({ data } = await this.request.json( tickets_url, { id, tickets } ));
+			assert.equal( data.code, 'api', 'malformed ticket list rejected' );
+		}
+		
+		({ data } = await this.request.json( tickets_url, { id, tickets: [], active: 'extra property' } ));
+		assert.equal( data.code, 0, 'empty replacement list and extra property accepted' );
+		
+		({ data } = await this.request.json( lookup_url, { ids: 'missing_alert, ' + id } ));
+		assert.equal( data.code, 0, 'comma-separated invocation IDs accepted' );
+		assert.ok( data.alerts[0].err, 'missing invocation has an error in its original position' );
+		assert.equal( data.alerts[1].id, id );
+		assert.equal( typeof(data.alerts[1].active), 'boolean', 'ticket update only writes ticket associations' );
+		assert.deepEqual( data.alerts[1].tickets, [] );
 	},
 	
 	async function test_alert_invocation_group_restrictions(test) {

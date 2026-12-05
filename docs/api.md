@@ -476,7 +476,7 @@ And here is an example response:
 }
 ```
 
-See [Bucket](data.md#bucket) for details on the properties in the `bucket` object.  The `data` object will be populated with the bucket data, which is all user-defined.  The `meta` object contains the byte length of the data record (`meta.len`) and the last modified date of the data record (`meta.mod`) as an Epoch timestamp.  The `files` array is a list of all the files in the bucket, if any.  To download a file, use the `path` property, prepended with the app's base URL (and a slash).
+See [Bucket](data.md#bucket) for details on the properties in the `bucket` object.  The `data` field contains the user-defined JSON object or array.  The `meta` object contains the byte length of the data record (`meta.len`) and the last modified date of the data record (`meta.mod`) as an Epoch timestamp.  The `files` array is a list of all the files in the bucket, if any.  To download a file, use the `path` property, prepended with the app's base URL (and a slash).
 
 ### create_bucket
 
@@ -582,9 +582,9 @@ This API allows you to write bucket data into a storage bucket.  The [edit_bucke
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The alphanumeric ID of the bucket to write data to. |
-| `data` | Object | **(Required)** The data object to shallow-merge into the bucket data. |
-| `fetch` | Boolean | Optional flag requesting the entire data object be returned in the API response. |
-| `replace` | Boolean | Optional flag requesting the entire data record be replaced, not shallow merged. |
+| `data` | Object or Array | **(Required)** The JSON data to write to the bucket. |
+| `fetch` | Boolean | Optional flag requesting the complete stored value in the API response. |
+| `replace` | Boolean | Optional flag requesting replacement of the entire data record. |
 
 Here is an example request:
 
@@ -605,7 +605,7 @@ And an example response:
 }
 ```
 
-By default, data passed to this API is *shallow-merged* into the bucket data.  In this way multiple "clients" can read/write data to the same bucket without affecting each other (as long as they use unique property names).  If the `replace` param is set, the entire data record is replaced.  Locking is used to ensure only one read/write operation occurs at a time.  If multiple clients write the same property names the latter prevails.
+By default, a JSON object is *shallow-merged* into an existing object. This lets clients write different properties in the same bucket. If multiple clients write the same property, the last write wins. When either the supplied data or the stored data is a top-level array, the supplied value replaces the entire record. Set `replace` to `true` to replace an existing object as well. Locking allows one read/write operation at a time.
 
 This API is designed to be called from within jobs (i.e. Event Plugin scripts), so it does not update the bucket record itself, nor log a user transaction.
 
@@ -914,13 +914,13 @@ Deletions are permanent and cannot be undone.
 POST /api/app/multi_update_category/v1
 ```
 
-Update multiple categories in a single call. Each item is shallow-merged into its matching category, so any category properties may be bulk-updated. Requires the [edit_categories](privileges.md#edit_categories) privilege and category-level access to all categories (`*`), plus a valid user session or API Key.
+Reorder multiple categories in a single call. Requires the [edit_categories](privileges.md#edit_categories) privilege and category-level access to all categories (`*`), plus a valid user session or API Key.
 
 Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `items` | Array(Object) | **(Required)** Array of objects, each with an `id` and one or more [Category](data.md#category) properties to update. |
+| `items` | Array(Object) | **(Required)** Non-empty array of objects containing exactly two properties, a string `id` and a non-negative integer `sort_order`. |
 
 Example request:
 
@@ -943,8 +943,8 @@ Example response:
 
 Notes:
 
-- Each item is shallow-merged into the matching category, so properties not included in an item are left unchanged.
-- `modified` and `revision` are not updated by design for multi-updates.
+- Use [update_category](#update_category) to edit other category properties.
+- Reordering preserves each category's `modified` and `revision` values.
 
 
 
@@ -1654,25 +1654,37 @@ Upload a file and associate it with a running job. This endpoint is primarily us
 
 Authentication methods:
 
-- API Key: Provide a valid API key via standard mechanisms (e.g., `X-API-Key` header or `api_key` param). For convenience, you may also pass it in an `auth` parameter.
+- API Key: Provide a valid API key in the `auth` form field.
 - Server token: Provide `server` (Server ID) and `auth` (a server token). The satellite computes this token; it's verified by the primary.
-- Job token: Provide `auth` computed for the job. The satellite computes this token; it's verified by the primary.
+- Job token: Provide `server` (Server ID) and `auth` computed for the job. The satellite computes this token; it's verified by the primary.
 
-Parameters (form + query):
+Parameters (multipart form fields):
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The running [Job.id](data.md#job-id). |
 | `auth` | String | **(Required)** Authentication token or API key (see above). |
-| `server` | String | Optional. Required only for the server token method. |
+| `server` | String | Required when authenticating with a server or job token. |
 | `file1` | File | **(Required)** The uploaded file content (multipart field name must be `file1`). |
 
 Example multipart request (pseudocode):
 
 ```
-POST /api/app/upload_job_file/v1?id=jabc123def&auth=...&server=main
+POST /api/app/upload_job_file/v1
 Content-Type: multipart/form-data; boundary=----XYZ
 
+------XYZ
+Content-Disposition: form-data; name="id"
+
+jabc123def
+------XYZ
+Content-Disposition: form-data; name="auth"
+
+...
+------XYZ
+Content-Disposition: form-data; name="server"
+
+satellite_id
 ------XYZ
 Content-Disposition: form-data; name="file1"; filename="log.txt"
 Content-Type: text/plain
@@ -2241,7 +2253,7 @@ Parameters:
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The [Job.id](data.md#job-id) to fetch. |
-| `remove` | Array | Optional array of property names to exclude from the returned job object (e.g., heavy fields). |
+| `remove` | Array(String) | Optional property names to exclude from the returned job object (e.g., heavy fields). Use a comma-separated list in a GET query string. |
 
 Example request:
 
@@ -2271,7 +2283,7 @@ See [Job](data.md#job) for details on the job object.
 POST /api/app/get_jobs/v1
 ```
 
-Fetch multiple jobs (running or completed) by IDs. Requires a valid user session or API Key.
+Fetch multiple jobs (running or completed) by IDs. Requires a valid user session or API Key. For HTTP GET, pass `ids` as a comma-separated list in the query string.
 
 Parameters:
 
@@ -2632,13 +2644,14 @@ Example response:
 POST /api/app/job_skip_delay/v1
 ```
 
-Skip the current delay period for an active job. Requires the [run_jobs](privileges.md#run_jobs) privilege and a valid session or API Key, plus category/target access to the job's event. The job must be active and currently waiting in a delay state, such as `start_delay` or `retry_delay`.
+Skip the current delay period for an active job or skip a workflow wait controller. Requires the [run_jobs](privileges.md#run_jobs) privilege and a valid session or API Key, plus category/target access to the job's event. The job must be active and currently waiting in a delay state, such as `start_delay` or `retry_delay`, or at the specified workflow wait controller.
 
 Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The [Job.id](data.md#job-id). |
+| `node` | String | Optional workflow wait controller [Node ID](data.md#workflownode-id) to skip. |
 
 Example request:
 
@@ -3074,13 +3087,13 @@ Deletions are permanent and cannot be undone.
 POST /api/app/multi_update_monitor/v1
 ```
 
-Update multiple monitors in a single call. Each item is shallow-merged into its matching monitor, so any monitor properties may be bulk-updated. Requires the [edit_monitors](privileges.md#edit_monitors) privilege and a valid user session or API Key.
+Reorder multiple monitors in a single call. Requires the [edit_monitors](privileges.md#edit_monitors) privilege and a valid user session or API Key.
 
 Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `items` | Array(Object) | **(Required)** Array of objects, each with an `id` and one or more [Monitor](data.md#monitor) properties to update. |
+| `items` | Array(Object) | **(Required)** Non-empty array of objects. Each item contains only a monitor `id` (String) and its new `sort_order` (non-negative integer). |
 
 Example request:
 
@@ -3101,8 +3114,7 @@ Example response:
 
 Notes:
 
-- Each item is shallow-merged into the matching monitor, so properties not included in an item are left unchanged.
-- `modified` and `revision` are not updated by design for multi-updates.
+- Reordering preserves each monitor's `modified` and `revision` values.
 
 ### get_quickmon_data
 
@@ -3347,7 +3359,7 @@ Parameters:
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The alphanumeric ID of the plugin to update. |
-| (Other) | Various | Any updatable [Plugin](data.md#plugin) fields (e.g. `title`, `enabled`, `type`, `command`, `script`, `params`, `groups`, `format`, `uid`, `gid`, `kill`, `icon`, `notes`). |
+| (Other) | Various | Any updatable [Plugin](data.md#plugin) fields (e.g. `title`, `enabled`, `command`, `script`, `params`, `groups`, `format`, `uid`, `gid`, `kill`, `icon`, `notes`). Updates preserve the plugin's `type`. |
 
 Example request:
 
@@ -3579,7 +3591,7 @@ POST /api/app/create_role/v1
 
 Create a new user role. The [Administrator](privileges.md#admin) privilege is required, as well as a valid user session or API Key. The request must be sent as HTTP POST, PUT, or DELETE with a JSON body.
 
-See [Role](data.md#role) for details on the input properties. The `id`, `username`, `created`, `modified` and `revision` properties may be omitted, as they are automatically generated (a unique `id` will be assigned if omitted, and the initial `revision` will be set to `1`). If omitted, `privileges` defaults to an empty object, and `categories`/`groups` default to empty arrays.
+See [Role](data.md#role) for details on the input properties. The `title` is required. The `id`, `username`, `created`, `modified` and `revision` properties may be omitted, as they are automatically generated (a unique `id` will be assigned if omitted, and the initial `revision` will be set to `1`). If omitted, `enabled` defaults to `true`, `privileges` defaults to an empty object, and `categories`/`groups` default to empty arrays.
 
 Example request:
 
@@ -3696,7 +3708,7 @@ Parameters:
 | `sort_by` | String | Optional. Field to sort by. Defaults to `_id`. |
 | `sort_dir` | Number | Optional. Sort direction: `1` for ascending or `-1` for descending. Defaults to `-1`. |
 | `verbose` | Boolean | Optional. If `true`, include verbose job fields (`actions`, `activity`, `input`, `files`, etc.). Defaults to `false` (i.e. these are pruned). |
-| `select` | Array | Optional.  If included, will only return the [Job](data.md#job) properties specified in the array, e.g. `["id", "files"]`.  Overrides `verbose`. |
+| `select` | Array(String) or String | Optional. Return only the named [Job](data.md#job) properties. Use a comma-separated list in a GET query string. Overrides `verbose`. |
 
 For formatting the `query` you can use a GitHub-style [simple query format](https://github.com/jhuckaby/pixl-server-storage/blob/master/docs/Indexer.md#simple-queries).  See the [Jobs Database Table](db.md#jobs) schema for the available columns you can search on.
 
@@ -3916,6 +3928,7 @@ Parameters:
 | `sort_by` | String | Optional. Field to sort by. Defaults to `_id`. |
 | `sort_dir` | Number | Optional. Sort direction: `1` for ascending or `-1` for descending. Defaults to `-1`. |
 | `compact` | Boolean | Optional. If `true` (or `1`), omit `body` and replace `changes` with its count for lighter payloads. |
+| `count` | Boolean | Optional. If `true` (or `1`), return the total in `list.length` and skip loading ticket records. |
 
 For formatting the `query` you can use a GitHub-style [simple query format](https://github.com/jhuckaby/pixl-server-storage/blob/master/docs/Indexer.md#simple-queries).  See the [Tickets Database Table](db.md#tickets) schema for the available columns you can search on.
 
@@ -4020,7 +4033,7 @@ Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `offset` | Number | Optional. Zero-based day offset for pagination. Defaults to `0`. |
+| `offset` | Number | Optional. Zero-based day offset for pagination, or a negative offset relative to the end of the history. Defaults to `0`. |
 | `limit` | Number | Optional. Number of days to return. Defaults to `1`. |
 | `path` | String | Optional. Dot-path into the stats object to return a subset (e.g., `daily.jobs`). |
 | `key_prefix` | String | Optional. If set and the selected node is an object, include only keys beginning with this prefix. |
@@ -4050,7 +4063,7 @@ In addition to the [Standard Response Format](#standard-response-format), this w
 GET /api/app/bulk_search_export/v1
 ```
 
-Stream a bulk export of search results for any database index to the client. Requires a valid user session or API Key. Results are scoped by the caller's category and group access in the same way as the search APIs. The response is a streamed file, not JSON.
+Stream a bulk export of search results for a database index to the client. Requires a valid user session or API Key without category or group restrictions. The response is a streamed file.
 
 Parameters:
 
@@ -4062,7 +4075,7 @@ Parameters:
 | `sort_by` | String | Optional. Sorter ID for the index. Defaults to `_id`. |
 | `sort_dir` | Number | Optional. Sort direction: `1` for ascending or `-1` for descending. Defaults to `-1`. |
 | `format` | String | **(Required)** Output format: `csv`, `tsv`, or `ndjson`. |
-| `compress` | Boolean | Optional. If set to any true value, the response is gzip-compressed. For HTTP GET query strings, use `compress=1`. |
+| `compress` | Boolean | Optional. If `true`, the response is gzip-compressed. For HTTP GET query strings, use `compress=1`. |
 
 Query syntax and examples are documented in the search APIs for each index:
 
@@ -4380,7 +4393,7 @@ POST /api/app/create_secret/v1
 
 Create a new secret and store its encrypted variable data. Admin only. Requires a valid administrator session or API Key. The request must be sent as HTTP POST, PUT, or DELETE with a JSON body.
 
-See [Secret](data.md#secret) for details on the metadata properties. The `id`, `username`, `created`, `modified` and `revision` properties may be omitted, as they are automatically generated (a unique `id` will be assigned if omitted, and the initial `revision` will be set to `1`). Include [Secret.fields](data.md#secret-fields) to define the variable names and values; these will be encrypted and stored separately from the metadata. The `names` list is auto-generated from `fields` and stored in plaintext for display.
+See [Secret](data.md#secret) for details on the metadata properties. The `title` is required. The `id`, `username`, `created`, `modified` and `revision` properties may be omitted, as they are automatically generated (a unique `id` will be assigned if omitted, and the initial `revision` will be set to `1`). Include [Secret.fields](data.md#secret-fields) to define the variable names and values, or omit it to create an empty vault. The fields are encrypted and stored separately from the metadata. The `names` list is auto-generated from `fields` and stored in plaintext for display.
 
 Example request:
 
@@ -4421,7 +4434,7 @@ POST /api/app/update_secret/v1
 
 Update an existing secret's metadata and/or encrypted variable data. Admin only. Requires a valid administrator session or API Key. The request must be sent as HTTP POST, PUT, or DELETE with a JSON body.
 
-See [Secret](data.md#secret) for details on the metadata properties. The request is shallow-merged into the existing secret, so you can provide a sparse set of properties to update. If you include [Secret.fields](data.md#secret-fields), the variables will be re-encrypted and stored; the `names` list will be regenerated from the provided field names. The `modified` timestamp is updated automatically, and the `revision` is incremented.
+See [Secret](data.md#secret) for details on the metadata properties. The request is shallow-merged into the existing secret, so you can provide a sparse set of properties to update. Include [Secret.fields](data.md#secret-fields) to replace the variables and regenerate `names`. Use `fields: []` to clear all variables. The `modified` timestamp is updated automatically, and the `revision` is incremented.
 
 Parameters:
 
@@ -4716,8 +4729,9 @@ Parameters:
 | `title` | String | Optional custom label for the server, displayed in the UI (by default the server's hostname is displayed). |
 | `icon` | String | Optional icon ID for the server, displayed in the UI. Icons are sourced from [Material Design Icons](https://materialdesignicons.com/).
 | `groups` | Array | Optional set of [Group.id](data.md#group-id)s for the server.  Only applicable if `autoGroup` is `false`. |
-| `autoGroup` | Boolean | Optionally set the auto-group flag for the server (see below).
-| `maxJobs` | Integer | Optionally limit the number of concurrent jobs allowed to run on the server. |
+| `autoGroup` | Boolean | Optionally set the auto-group flag for the server (see below). |
+| `maxJobs` | Integer | Optional non-negative concurrent job limit. Set to `0` to defer to any configured group limit. |
+| `userData` | Object | Optional replacement [user data](servers.md#user-data) object. |
 | (Other) | Various | Any other updatable [Server](data.md#server) fields. |
 
 Special behavior:
@@ -4757,7 +4771,7 @@ Parameters:
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The [Server.id](data.md#server-id) of the server to update. |
-| `data` | Object | **(Required)** The user data properties to update (shallow-merged by default). |
+| `data` | Object | **(Required)** The user data properties to update (shallow-merged by default). `userData` is accepted as an alias when `data` is omitted. |
 | `replace` | Boolean | Optional flag, will delete and replace the **entire** user data object if `true`. |
 
 Example request:
@@ -4832,7 +4846,7 @@ Parameters:
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The server ID to watch. |
-| `duration` | Number | **(Required)** Duration in seconds. Set to `0` to cancel an existing watch. |
+| `duration` | Number | **(Required)** Duration in non-negative whole seconds. Set to `0` to cancel an existing watch. |
 
 Example request:
 
@@ -4993,8 +5007,8 @@ Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `id` | String | Optional. Alphanumeric ID to assign; if omitted, a unique one is generated. |
-| `title` | String | **(Required)** The display title for the tag. |
+| `id` | String | Optional. Lowercase letters, digits, and underscores. A unique ID is generated when omitted. |
+| `title` | String | **(Required)** Non-empty display title for the tag. |
 | `icon` | String | Optional icon name for the tag (Material Design Icons). |
 | `notes` | String | Optional notes or comments about the tag. |
 
@@ -5033,8 +5047,8 @@ Parameters:
 |---------------|------|-------------|
 | `id` | String | **(Required)** The tag ID to update. |
 | `title` | String | Optional non-empty display title. |
-| `icon` | String | Optional icon name for the tag. |
-| `notes` | String | Optional notes or comments about the tag. |
+| `icon` | String | Optional icon name for the tag. Send an empty string to clear it. |
+| `notes` | String | Optional notes or comments about the tag. Send an empty string to clear them. |
 
 Example request:
 
@@ -5140,7 +5154,7 @@ Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `ids` | Array | **(Required)** Array of ticket IDs to fetch. The response preserves this order. |
+| `ids` | Array or String | **(Required)** Array or comma-separated list of ticket IDs to fetch. The response preserves this order. |
 | `verbose` | Boolean | Optional. If `true`, include heavy fields (`body`, full `changes`). If omitted or `false`, these are pruned. |
 
 Example request:
@@ -5181,7 +5195,7 @@ Parameters (JSON):
 |---------------|------|-------------|
 | `id` | String | Optional. If omitted, a unique ID is generated. Must be alphanumeric if provided. |
 | `subject` | String | **(Required)** Short summary for the ticket. HTML is stripped. |
-| (Other) | Various | Any [Ticket](data.md#ticket) fields, e.g. `type`, `status`, `category`, `server`, `assignees` (array), `cc` (array), `notify` (array of email), `due` (Unix seconds), `tags` (array), `body` (Markdown). |
+| (Other) | Various | Ticket fields such as `type`, `status`, `category`, `server`, `assignees` (array), `cc` (array), `notify` (array of email), `tags` (array), and `body` (Markdown). Set `due` to a Unix timestamp in seconds, a relative duration such as `"7 days"`, or `0` to clear the due date. See [Ticket](data.md#ticket). |
 | `template` | String | Optional. Auto-generate the `body` from a template. Allowed values: `job` or `alert` (see below). |
 | `job` | String | Required when `template` is `job`. The [Job.id](data.md#job-id) to use for the template content. |
 | `alert` | String | Required when `template` is `alert`. The [AlertInvocation.id](data.md#alertinvocation-id) to use for the template content. |
@@ -5232,7 +5246,7 @@ Parameters:
 Notes:
 
 - HTML in `subject` is stripped; `body` is sanitized as Markdown.
-- Changes are detected and appended to [Ticket.changes](data.md#ticket-changes) (draft tickets do not record changes).
+- The ticket number, creation timestamp, attachments, and change history are managed by the server. Updates are recorded in [Ticket.changes](data.md#ticket-changes) for tickets outside draft status. Use [add_ticket_change](#add_ticket_change) or [update_ticket_change](#update_ticket_change) to manage comments.
 
 Example request:
 
@@ -5441,8 +5455,8 @@ Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `offset` | Number | Zero-based index into the activity list (default `0`). |
-| `limit` | Number | Number of rows to return (default `50`). |
+| `offset` | Number | Non-negative integer index into the activity list (default `0`). |
+| `limit` | Number | Number of rows to return as a non-negative integer. Omit it or pass `0` to use the default of `50`. |
 
 Example response:
 
@@ -5471,13 +5485,13 @@ In addition to the [Standard Response Format](#standard-response-format), this i
 POST /api/app/user_settings/v1
 ```
 
-Update non-critical settings for the current user (e.g., UI preferences such as language, timezone, contrast, motion, volume). Critical properties are ignored server-side (passwords, salts, `active`, `privileges`, `roles`, `created`). Requires a valid user session.
+Update non-critical settings for the current user, including preferences such as language, timezone, contrast, motion, and volume. The user session identifies the account. The server controls the username, account status, credentials, roles, privileges, category and group restrictions, and login and recovery state.
 
 Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| (Other) | Various | Any non-critical [User](data.md#user) fields such as `language`, `region`, `num_format`, `hour_cycle`, `timezone`, `color_acc`, `flat_acc`, `privacy_mode`, `effects`, `page_info`, `contrast`, `motion`, `volume`, or `icon`. |
+| (Other) | Various | Any non-critical [User](data.md#user) fields such as `language`, `region`, `num_format`, `hour_cycle`, `timezone`, `color_acc`, `flat_acc`, `privacy_mode`, `effects`, `page_info`, `contrast`, `motion`, `volume`, or `icon`. The UI also saves `sidebar` and `searches` as arrays and `favorites`, `hot_keys`, and `filters` as objects. |
 
 Example request:
 
@@ -5652,6 +5666,8 @@ Notes:
 
 - The server validates `id` (alphanumeric/underscore), `method` (letters only), and `url`.  The URL must either begin with `http://` or `https://`, or begin with `{{` so the entire URL can come from a template expression.
 - URL template expressions are evaluated at runtime and inserted without URL encoding.  This allows a complete URL to come from a template, but the resulting value must already be a valid, safely escaped URL.
+- Supply `headers` as an array of objects with a valid HTTP header name and a string value. Values can contain template expressions.
+- `timeout` defaults to 30 seconds. Set it to `0` to disable the timeout. `retries` accepts whole numbers from 0 to 999, and `max_per_day` accepts whole numbers from 0 to 9,999,999 (`0` means unlimited).
 - If `body` is provided, any `{{ ... }}` templates are precompiled and a syntax error returns an error response.
 - Web hooks can expand secrets at runtime when allowed via [Secret.web_hooks](data.md#secret-web_hooks).
 
@@ -5774,7 +5790,7 @@ Parameters:
 | `id` | String | **(Required)** Web hook ID to test (existing hook is optional, but an ID is required). |
 | `title` | String | **(Required)** A title for the test. Required even when testing an existing hook. |
 | `method` | String | **(Required)** HTTP method to use (e.g., `GET`, `POST`). |
-| `url` | String | **(Required)** Fully-qualified `http` or `https` URL to call. |
+| `url` | String | **(Required)** Fully-qualified HTTP or HTTPS URL, or a template expression that resolves to one. |
 | (Other) | Various | Any [WebHook](data.md#webhook) fields to apply for this test only (e.g., `headers`, `body`, `timeout`, `retries`, `follow`, `ssl_cert_bypass`). |
 
 Example request (override headers and timeout for an existing hook):
@@ -6560,7 +6576,7 @@ In addition to the [Standard Response Format](#standard-response-format), this i
 Example response:
 
 ```json
-{ "code": 0, "rows": [ { "id": "k1", "title": "My App", "key": "rPEu2GRpK3TPgVnmSFVPFTT9", "active": 1 } ], "list": { "length": 1 } }
+{ "code": 0, "rows": [ { "id": "k1", "title": "My App", "key": "<salted SHA256 hash>", "active": 1 } ], "list": { "length": 1 } }
 ```
 
 ### get_api_key
@@ -6580,7 +6596,7 @@ Parameters:
 Example response:
 
 ```json
-{ "code": 0, "api_key": { "id": "k1", "title": "My App", "key": "rPEu2GRpK3TPgVnmSFVPFTT9", "active": 1 } }
+{ "code": 0, "api_key": { "id": "k1", "title": "My App", "key": "<salted SHA256 hash>", "active": 1 } }
 ```
 
 In addition to the [Standard Response Format](#standard-response-format), this includes an `api_key` object. See [APIKey](data.md#apikey) for field details.
@@ -6591,14 +6607,15 @@ In addition to the [Standard Response Format](#standard-response-format), this i
 POST /api/app/create_api_key/v1
 ```
 
-Create a new API Key. Admin only. Send as HTTP POST, PUT, or DELETE with JSON. The `id`, `username`, `created`, `modified`, and `revision` fields are auto-generated by the server.
+Create a new API Key. Admin only. Send as HTTP POST, PUT, or DELETE with JSON. The server generates a key and an ID by default and sets `username`, `created`, `modified`, and `revision`.
 
 Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `title` | String | **(Required)** Visual title for the API Key. |
-| `key` | String | **(Required)** API Key string (minimum 16 characters). |
+| `id` | String | Optional. Required when importing a key hash. Use the same ID that was used to salt the hash. |
+| `key` | String | Optional. A 64-character lowercase hexadecimal salted SHA256 hash for importing an existing API Key. Omit this field to generate a new key. |
 | (Other) | Various | Optional [APIKey](data.md#apikey) fields such as `active`, `description`, `privileges`, `roles`. |
 
 Example request:
@@ -6606,7 +6623,6 @@ Example request:
 ```json
 {
   "title": "Build Bot",
-  "key": "muJm8T6QSzqQzuO6MvbOdtlB",
   "active": 1,
   "privileges": { "run_jobs": 1, "admin": 1 },
   "roles": []
@@ -6619,7 +6635,7 @@ Example response:
 { "code": 0, "api_key": { /* metadata */ }, "plain_key": "API_KEY_HERE" }
 ```
 
-In addition to the [Standard Response Format](#standard-response-format), this includes an `api_key` object (see [APIKey](data.md#apikey)), as well as the actual API key value in a property named `plain_key`.  This is the **only** time the API key secret is ever sent over the wire, as it is stored in hashed format and cannot ever be fetched later.
+In addition to the [Standard Response Format](#standard-response-format), this includes an `api_key` object (see [APIKey](data.md#apikey)). For a newly generated key, `plain_key` contains the secret and is only returned on creation. When importing a hash, `plain_key` is empty.
 
 ### update_api_key
 
@@ -6766,14 +6782,14 @@ Notes:
 POST /api/app/master_register/v1
 ```
 
-Internal only.  This endpoint is part of the multi-conductor election and registration flow, and is used by conductors to discover the current primary and authenticate peers.  It does **not** use user sessions or API Keys.  Instead, peer authentication is performed using a cryptographic hash of the shared [secret_key](config.md#secret_key).
+Internal only. Conductors use this endpoint to discover the current primary and authenticate peers during election and registration. Peer authentication uses a token derived from the shared [secret_key](config.md#secret_key) and the configured conductor authentication protocol.
 
 Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `host` | String | **(Required)** Host ID of the conductor attempting to register.  This must be the conductor hostname only, with no port. |
-| `auth` | String | **(Required)** Lowercase hex SHA-256 digest of `host + secret_key`. |
+| `auth` | String | **(Required)** Conductor authentication token. V1 uses a lowercase hex SHA-256 digest. V2 uses an unpadded URL-safe Base64 SHA-512 digest. Both conductors must use the same protocol. |
 
 Example request:
 
@@ -6810,7 +6826,7 @@ GET /api/app/get_master_releases/v1
 
 Fetch the list of official xyOps release tags from the origin configured in [multi](config.md#multi) (usually GitHub).  Requires a valid user session or API Key.
 
-The API accepts one optional `verbose` parameter, which if set to `true` will include the full response from the upstream provider in a `data` property.
+The optional `verbose` parameter accepts `true`, `false`, `1`, or `0`, including their query-string forms. Set it to `true` or `1` to include release metadata from the upstream provider in `data`.
 
 Example response:
 
@@ -6821,7 +6837,7 @@ Example response:
 }
 ```
 
-In addition to the [Standard Response Format](#standard-response-format), this returns a `releases` array.  The first element is always `latest`, followed by the discovered release tags.  If `verbose` is specified, a `data` object will also be included, containing the full upstream provider response.
+In addition to the [Standard Response Format](#standard-response-format), this returns a `releases` array starting with `latest`, followed by the discovered release tags. With verbose output enabled, `data` contains an array of upstream release records with prereleases filtered out.
 
 Notes:
 
@@ -6888,9 +6904,9 @@ Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `expires` | Number | Optional. Token lifetime in seconds. Defaults to `86400` (24 hours). |
+| `expires` | Number | Optional. Token lifetime in positive whole seconds. Defaults to `86400` (24 hours). |
 | `title` | String | Optional. Initial title / label to assign to the server on first connect. |
-| `enabled` | Boolean | Optional. Initial enabled state for the server record. |
+| `enabled` | Boolean | Optional. Initial enabled flag carried in the token. Also accepts `0` and `1`. |
 | `icon` | String | Optional. Initial icon for the server record. |
 | `groups` | Array(String) | Optional. Initial server groups. Empty arrays are ignored. |
 | (Other) | Various | Optional. Additional initial server metadata to embed in the bootstrap token. |
@@ -6940,7 +6956,7 @@ GET /api/app/get_satellite_releases/v1
 
 Fetch the list of official xySat release tags from the origin configured in [satellite](config.md#satellite) (usually GitHub).  Requires a valid user session or API Key.
 
-The API accepts one optional `verbose` parameter, which if set to `true` will include the full response from the upstream provider in a `data` property.
+Set the optional `verbose` parameter to `true` or `1` to include the full upstream response in `data`. A `ttl` query parameter given in non-negative whole seconds overrides the default response cache lifetime.
 
 Example response:
 
@@ -6951,7 +6967,7 @@ Example response:
 }
 ```
 
-In addition to the [Standard Response Format](#standard-response-format), this returns a `releases` array.  The first element is always `latest`, followed by the discovered release tags.  If `verbose` is specified, a `data` object will also be included, containing the full upstream provider response.
+In addition to the [Standard Response Format](#standard-response-format), this returns a `releases` array.  The first element is always `latest`, followed by the discovered release tags.  Verbose responses include the upstream provider response in `data` when available.
 
 Notes:
 
@@ -6986,7 +7002,7 @@ Common query parameters:
 
 Sub-methods:
 
-- `/api/app/satellite/install`: Returns a plain-text bootstrap script (`text/plain`).  Use `os=windows` to fetch the PowerShell installer; otherwise a POSIX shell script is returned.  When authenticated with a bootstrap token, any extra query parameters other than `t` and `os` are merged into the initial server metadata before the config is generated.
+- `/api/app/satellite/install`: Returns a plain-text bootstrap script (`text/plain`).  Use `os=windows` to fetch the PowerShell installer; otherwise a POSIX shell script is returned.  With a bootstrap token, query parameters supplied alongside `t` and `os` are merged into the initial server metadata. Pass `groups` as a comma-separated list or repeated `groups` parameters, and pass `enabled` as `true`, `false`, `1`, or `0`.
 - `/api/app/satellite/upgrade`: Returns a plain-text upgrade script (`text/plain`).  Requires `s` plus `t`.  Use `os=windows` to fetch the PowerShell upgrade script; otherwise a POSIX shell script is returned.
 - `/api/app/satellite/core`: Returns the xySat tarball (`application/gzip`) with a download filename like `satellite-OS-ARCH.tar.gz`.  If a satellite bucket is configured, the file is served from there.  Otherwise xyOps uses its local cache and fetches from the configured upstream release base URL as needed.
 - `/api/app/satellite/config`: Returns a generated `config.json` file (`application/json`).  This includes the conductor's `satellite.config`, air-gap settings if not already present, the current master host and port, a newly generated `server_id`, a derived `auth_token`, and any initial bootstrap metadata under `initial`.
@@ -7172,24 +7188,25 @@ Parameters:
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `sleep` | Number | Optional delay in milliseconds before responding. Defaults to `1`. |
+| `sleep` | Number | Optional query parameter. Delay in whole milliseconds from `0` to `30000`. Defaults to `1`. |
 | `pretty` | Number | Optional. If set to `1` will pretty-print the JSON response. |
 
 Notes:
 
 - Public endpoint; no authentication required.
-- Returns a JSON object with the following fields: `method`, `uri`, `ips`, `headers`, `cookies`, `params`, `files`.
+- Returns `method`, `url`, `ips`, `query`, `headers`, `cookies`, `params`, and `files` in a JSON object.
 
 Example response (truncated):
 
 ```json
 {
   "method": "GET",
-  "uri": "/api/app/echo/v1?sleep=250",
+  "url": "https://xyops.example.com/api/app/echo/v1?sleep=250",
   "ips": ["203.0.113.10"],
+  "query": { "sleep": "250" },
   "headers": { "host": "example.xyops.io", "user-agent": "curl/8.4.0" },
   "cookies": {},
-  "params": { "sleep": 250 },
+  "params": {},
   "files": {}
 }
 ```

@@ -54,7 +54,8 @@ exports.tests = [
 		// update bucket (shallow merge)
 		let { data } = await this.request.json( this.api_url + '/app/update_bucket/v1', {
 			"id": this.bucket_id,
-			"notes": "unit test notes"
+			"notes": "unit test notes",
+			"custom_data": { "source": "unit test" }
 		});
 		assert.ok( data.code === 0, "successful api response" );
 	},
@@ -82,6 +83,63 @@ exports.tests = [
 		assert.ok( data.code === 0, "successful api response" );
 		assert.ok( data.bucket && data.bucket.id === this.bucket_id, "bucket id unexpected" );
 		assert.ok( data.bucket.notes === 'unit test notes', "unexpected bucket notes" );
+		assert.deepEqual( data.bucket.custom_data, { source: 'unit test' } );
+	},
+	
+	async function test_api_bucket_validates_data_and_files(test) {
+		const id = this.bucket_id;
+		for (const [name, fields] of [
+			['update_bucket', { enabled: 'false' }],
+			['update_bucket', { files: { length: 0 } }],
+			['update_bucket', { files: [{ filename: 'report.txt', path: 'files/bucket/another/token/report.txt' }] }],
+			['write_bucket_data', { replace: true }],
+			['write_bucket_data', { data: null }],
+			['delete_bucket_file', { extra: null }],
+			['empty_bucket', { data: 'false' }]
+		]) {
+			let { data } = await this.request.json( this.api_url + '/app/' + name + '/v1', { id, ...fields } );
+			assert.equal( data.code, 'api', name + ' rejects a malformed payload' );
+		}
+		
+		// A false query flag must leave the original keys in the merged object.
+		const url = this.api_url + '/app/write_bucket_data/v1?id=' + encodeURIComponent(id) + '&replace=false&fetch=true';
+		let { data } = await this.request.json( url, { data: { list: [1, false, null] } } );
+		assert.equal( data.code, 0 );
+		assert.deepEqual( data.data, { hello: 'world', list: [1, false, null] } );
+	},
+	
+	async function test_api_bucket_array_data(test) {
+		const url = this.api_url + '/app/';
+		let { data: created } = await this.request.json( url + 'create_bucket/v1', { title: 'Array Data Test', data: ['Canada', 'Japan'] } );
+		assert.equal( created.code, 0 );
+		const id = created.bucket.id;
+		
+		try {
+			let { data } = await this.request.json( url + 'get_bucket/v1', { id } );
+			assert.deepEqual( data.data, ['Canada', 'Japan'] );
+			
+			({ data } = await this.request.json( url + 'update_bucket/v1', { id, data: ['Brazil', 'France'] } ));
+			assert.equal( data.code, 0 );
+			({ data } = await this.request.json( url + 'get_bucket/v1', { id } ));
+			assert.deepEqual( data.data, ['Brazil', 'France'] );
+			
+			// A shorter array replaces the entire value, including any tail entries.
+			({ data } = await this.request.json( url + 'write_bucket_data/v1', { id, data: ['Mexico'], fetch: true } ));
+			assert.equal( data.code, 0 );
+			assert.deepEqual( data.data, ['Mexico'] );
+			
+			({ data } = await this.request.json( url + 'write_bucket_data/v1', { id, data: { country: 'Mexico' }, fetch: true } ));
+			assert.equal( data.code, 0 );
+			assert.deepEqual( data.data, { country: 'Mexico' } );
+			
+			({ data } = await this.request.json( url + 'write_bucket_data/v1', { id, data: [], fetch: true } ));
+			assert.equal( data.code, 0 );
+			assert.deepEqual( data.data, [] );
+		}
+		finally {
+			let { data } = await this.request.json( url + 'delete_bucket/v1', { id } );
+			assert.equal( data.code, 0, 'removed the array data fixture' );
+		}
 	},
 
 	async function test_api_upload_bucket_files(test) {

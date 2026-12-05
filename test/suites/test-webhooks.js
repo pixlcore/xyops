@@ -1,7 +1,54 @@
 const assert = require('node:assert/strict');
 const Tools = require('pixl-tools');
+const API = require('../../lib/api.js');
 
 exports.tests = [
+	async function test_web_hook_apis_reject_malformed_fields(test) {
+		const definition = { title: 'Sample Hook', url: this.api_url + '/app/echo', method: 'POST' };
+		for (const [api, params] of [
+			['create_web_hook', { ...definition, title: ['Sample Hook'] }],
+			['create_web_hook', { ...definition, body: {} }],
+			['update_web_hook', { id: 'sample', method: 'POST EXTRA' }],
+			['update_web_hook', { id: 'sample', url: 'https://' }],
+			['update_web_hook', { id: 'sample', enabled: 'false' }],
+			['update_web_hook', { id: 'sample', retries: 1.5 }],
+			['update_web_hook', { id: 'sample', timeout: -1 }],
+			['update_web_hook', { id: 'sample', max_per_day: 10000000 }],
+			['test_web_hook', { ...definition, id: 'sample', headers: [null] }],
+			['test_web_hook', { ...definition, id: 'sample', headers: [{ name: 'Bad Name', value: 'test' }] }],
+			['test_web_hook', { ...definition, id: 'sample', headers: [{ name: 'X-Sample', value: 1 }] }]
+		]) {
+			const { data } = await this.request.json( this.api_url + '/app/' + api + '/v1', params );
+			assert.equal( data.code, 'api', api + ' should reject malformed fields' );
+		}
+	},
+	
+	async function test_fire_job_web_hook_validates_plugin_params(test) {
+		const api = new API();
+		const job = { id: 'job1', server: 'worker1' };
+		api.master = true;
+		api.api = { logError() {} };
+		api.activeJobs = { [job.id]: job };
+		api.servers = { worker1: {}, worker2: {} };
+		api.web_hooks = [{ id: 'hook1' }];
+		api.runJobAction = function(activeJob, action, callback) {
+			assert.equal( activeJob, job );
+			action.code = 0;
+			callback();
+		};
+		
+		const params = { job: job.id, server: job.server, web_hook: 'hook1', text: '' };
+		for (const [changes, code] of [
+			[{ job: [job.id] }, 'api'],
+			[{ server: 'worker2' }, 'api'],
+			[{ text: {} }, 'api'],
+			[{}, 0]
+		]) {
+			let result;
+			api.api_fire_job_web_hook({ params: { ...params, ...changes }, request: { method: 'POST' } }, data => { result = data; });
+			assert.equal( result.code, code );
+		}
+	},
 
     async function test_api_get_web_hooks(test) {
         // list all web hooks
@@ -66,12 +113,13 @@ exports.tests = [
                 { name: 'User-Agent', value: 'xyOps/WebHook' }
             ],
             body: '{\n  "text": "{{text}}",\n  "content": "{{text}}"\n}',
-            timeout: 10,
+            timeout: 0,
             retries: 0,
             follow: false,
             ssl_cert_bypass: false,
             max_per_day: 0,
-            notes: 'Created by unit tests'
+            notes: 'Created by unit tests',
+            integration_context: { source: 'test' }
         });
         assert.ok( data.code === 0, 'successful api response' );
         assert.ok( data.web_hook && data.web_hook.id, 'expected web_hook in response' );
@@ -85,6 +133,8 @@ exports.tests = [
         assert.ok( data.web_hook && data.web_hook.id === this.web_hook_id, 'unexpected web_hook id' );
         assert.ok( data.web_hook.title === 'Unit Test Web Hook', 'unexpected web_hook title' );
         assert.ok( Array.isArray(data.web_hook.headers), 'expected headers array' );
+        assert.equal( data.web_hook.timeout, 0, 'preserved the explicit zero timeout' );
+        assert.deepEqual( data.web_hook.integration_context, { source: 'test' } );
     },
 
     async function test_api_update_web_hook_missing_id(test) {
@@ -147,6 +197,18 @@ exports.tests = [
         assert.ok( data.result.details.includes(msg), 'expected our message echoed back' );
     },
 
+	async function test_api_test_web_hook_without_body(test) {
+		// A new hook can be tested using only the required definition fields.
+		const { data } = await this.request.json( this.api_url + '/app/test_web_hook/v1', {
+			id: 'unsaved_test_hook',
+			title: 'Test Hook Without Body',
+			method: 'POST',
+			url: this.api_url + '/app/echo'
+		});
+		assert.equal( data.code, 0 );
+		assert.equal( data.result.code, 0 );
+	},
+	
     async function test_api_delete_web_hook_missing_id(test) {
         // delete without id should error
         let { data } = await this.request.json( this.api_url + '/app/delete_web_hook/v1', {} );

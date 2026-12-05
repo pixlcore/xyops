@@ -2312,7 +2312,7 @@ Page.Tickets = class Tickets extends Page.PageUtils {
 		var self = this;
 		var ticket = this.ticket;
 		var $box = $(btn).closest('div.box.comment');
-		var change_id = $box.data('id');
+		var change_id = $box.attr('data-id');
 		if (!change_id) return app.doError("Cannot find comment ID.");
 		
 		var change = find_object( ticket.changes, { id: change_id } );
@@ -2373,7 +2373,7 @@ Page.Tickets = class Tickets extends Page.PageUtils {
 		var ticket = this.ticket;
 		var $box = this.editing_comment_box;
 		
-		var change_id = $box.data('id');
+		var change_id = $box.attr('data-id');
 		if (!change_id) return app.doError("Cannot find comment ID.");
 		
 		var change = find_object( ticket.changes, { id: change_id } );
@@ -2412,7 +2412,7 @@ Page.Tickets = class Tickets extends Page.PageUtils {
 		var self = this;
 		var ticket = this.ticket;
 		var $box = $(btn).closest('div.box.comment');
-		var change_id = $box.data('id');
+		var change_id = $box.attr('data-id');
 		if (!change_id) return app.doError("Cannot find comment ID.");
 		
 		var change = find_object( ticket.changes, { id: change_id } );

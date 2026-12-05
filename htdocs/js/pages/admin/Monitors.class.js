@@ -123,7 +123,7 @@ Page.Monitors = class Monitors extends Page.PageUtils {
 		$rows.each( function(idx) {
 			var $row = $(this);
 			items.push({
-				id: $row.data('id'),
+				id: $row.attr('data-id'), // keep numeric-looking IDs as strings
 				sort_order: idx
 			});
 		});
@@ -213,7 +213,7 @@ Page.Monitors = class Monitors extends Page.PageUtils {
 				break;
 			} // switch
 			
-			// compose request for multi_update_category api
+			// compose request for multi_update_monitor api
 			var req = {
 				items: monitors.map( function(monitor, idx) {
 					return { id: monitor.id, sort_order: idx };
@@ -697,7 +697,7 @@ Page.Monitors = class Monitors extends Page.PageUtils {
 		monitor.source = $('#fe_em_source').val();
 		monitor.data_match = $('#fe_em_data_match').val();
 		monitor.data_type = $('#fe_em_data_type').val();
-		monitor.min_vert_scale = parseFloat( $('#fe_em_min_vert_scale').val() );
+		monitor.min_vert_scale = Number( $('#fe_em_min_vert_scale').val() ); // blank means automatic (0)
 		monitor.suffix = $('#fe_em_suffix').val();
 		monitor.notes = $('#fe_em_notes').val();
 		

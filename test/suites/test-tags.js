@@ -83,6 +83,33 @@ exports.tests = [
 		assert.ok( data.tag.icon === 'star', 'unexpected tag icon' );
 		assert.ok( data.tag.notes === 'unit test notes', 'unexpected tag notes' );
 	},
+	
+	async function test_api_tag_request_validation(test) {
+		const id = this.tag_id;
+		const create_url = this.api_url + '/app/create_tag/v1';
+		const update_url = this.api_url + '/app/update_tag/v1';
+		const get_url = this.api_url + '/app/get_tag/v1';
+		const { data: before } = await this.request.json( get_url, { id } );
+		assert.equal( before.code, 0 );
+		
+		for (const fields of [{ title: [] }, { title: ' ' }, { icon: 42 }, { notes: {} }]) {
+			let created = await this.request.json( create_url, { title: 'Invalid Tag', ...fields } );
+			assert.equal( created.data.code, 'api', 'malformed tag creation receives a validation error' );
+			let updated = await this.request.json( update_url, { id, ...fields } );
+			assert.equal( updated.data.code, 'api', 'malformed tag update receives a validation error' );
+		}
+		
+		const { data: after } = await this.request.json( get_url, { id } );
+		assert.deepEqual( after.tag, before.tag, 'rejected updates leave the tag intact' );
+		
+		let { data } = await this.request.json( update_url, { id, icon: '', notes: '', custom_data: { unit_test: true } } );
+		assert.equal( data.code, 0, 'accepts a sparse update with empty optional fields' );
+		const { data: saved } = await this.request.json( get_url, { id } );
+		assert.equal( saved.tag.title, before.tag.title );
+		assert.equal( saved.tag.icon, '' );
+		assert.equal( saved.tag.notes, '' );
+		assert.deepEqual( saved.tag.custom_data, { unit_test: true } );
+	},
 
 	async function test_api_delete_tag_missing_id(test) {
 		// delete without id should error

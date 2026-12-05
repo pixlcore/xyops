@@ -456,7 +456,7 @@ Page.Users = class Users extends Page.PageUtils {
 					{ "id": "1", title: "Active", icon: "check-circle" },
 					{ "id": "0", title: "Suspended", icon: "cancel" }
 				],
-				value: '' + user.active
+				value: user.active ? '1' : '0'
 			}),
 			caption: '&ldquo;Suspended&rdquo; means that the account remains in the system, but the user cannot log in.'
 		});

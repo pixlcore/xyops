@@ -580,9 +580,9 @@ Page.ServerUtils = class ServerUtils extends Page.PageUtils {
 		// restart selected container
 		var self = this;
 		var $elem = $(elem);
-		var cont_id = $elem.data('id');
+		var cont_id = $elem.attr('data-id');
 		var cont_name = $elem.data('name');
-		var server_id = $elem.data('server') || this.server.id;
+		var server_id = $elem.attr('data-server') || this.server.id;
 		
 		var msg = `Are you sure you want to restart the container &ldquo;<b>${cont_name}</b>&rdquo; running on the &ldquo;<b>${self.getNiceServerText(server_id)}</b>&rdquo; host?`;
 		
@@ -598,9 +598,9 @@ Page.ServerUtils = class ServerUtils extends Page.PageUtils {
 		// stop selected container
 		var self = this;
 		var $elem = $(elem);
-		var cont_id = $elem.data('id');
+		var cont_id = $elem.attr('data-id');
 		var cont_name = $elem.data('name');
-		var server_id = $elem.data('server') || this.server.id;
+		var server_id = $elem.attr('data-server') || this.server.id;
 		
 		var msg = `Are you sure you want to stop the container &ldquo;<b>${cont_name}</b>&rdquo; running on the &ldquo;<b>${self.getNiceServerText(server_id)}</b>&rdquo; host?`;
 		

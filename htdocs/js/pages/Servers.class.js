@@ -1447,6 +1447,7 @@ Page.Servers = class Servers extends Page.ServerUtils {
 		var server = this.server;
 		var title = "Edit Server Details";
 		var btn = ['check-circle', "Save Changes"];
+		var original_user_data = JSON.stringify(server.userData ?? {}, null, "\t");
 		
 		var html = '<div class="dialog_box_content">';
 		
@@ -1521,7 +1522,7 @@ Page.Servers = class Servers extends Page.ServerUtils {
 			content: this.getFormTextarea({
 				id: 'fe_es_user_data',
 				rows: 1,
-				value: JSON.stringify(server.userData || {}, null, "\t"),
+				value: original_user_data,
 				style: 'display:none'
 			}) + '<div class="button small secondary" onClick="$P().editUserData()"><i class="mdi mdi-text-box-edit-outline">&nbsp;</i>Edit JSON...</div>',
 			caption: 'Optionally provide custom user data for the server.  This is sent to all server jobs, and can be used for event targeting.'
@@ -1538,9 +1539,18 @@ Page.Servers = class Servers extends Page.ServerUtils {
 				enabled: $('#fe_es_enabled').is(':checked'),
 				icon: $('#fe_es_icon').val(),
 				groups: $('#fe_es_groups').val(),
-				maxJobs: parseInt( $('#fe_es_jobs').val() ) || 0,
-				userData: JSON.parse( $('#fe_es_user_data').val() )
+				maxJobs: parseInt( $('#fe_es_jobs').val() ) || 0
 			};
+			
+			// Send user data only when edited, including on servers with older data shapes.
+			var user_data_text = $('#fe_es_user_data').val();
+			if (user_data_text !== original_user_data) {
+				try { updates.userData = JSON.parse(user_data_text); }
+				catch (err) { return app.doError("Server user data must be valid JSON."); }
+				if (!updates.userData || (typeof(updates.userData) != 'object') || Array.isArray(updates.userData)) {
+					return app.doError("Server user data must be a JSON object.");
+				}
+			}
 			
 			// set autoGroup based on group menu selection
 			updates.autoGroup = !updates.groups.length;

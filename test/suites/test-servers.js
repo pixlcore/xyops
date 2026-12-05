@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const Path = require('node:path');
 const Tools = require('pixl-tools');
 
 exports.tests = [
@@ -47,6 +49,83 @@ exports.tests = [
 		
 		assert.ok( resp.statusCode === 200, 'successful satellite installer response' );
 		assert.match( script.toString(), /^BASE_URL="http:\/\/workers\.example\.test:7552"$/m );
+	},
+	
+	async function test_satellite_bootstrap_request_validation(test) {
+		let token_url = this.api_url + '/app/get_satellite_token/v1';
+		for (let params of [
+			{ expires: '3600' }, { expires: 0 }, { expires: 0.5 },
+			{ title: [] }, { enabled: 'false' }, { groups: 'main' }, { groups: [42] }
+		]) {
+			let { data } = await this.request.json( token_url, params );
+			assert.equal( data.code, 'api', 'invalid token options receive a validation error' );
+		}
+		
+		// The Add Server form sends blank labels and an empty list for automatic grouping.
+		let created = await this.request.json( token_url, {
+			expires: 3600, title: '', icon: '', enabled: true, groups: [], custom_data: { unit_test: true }
+		} );
+		assert.equal( created.data.code, 0 );
+		let token = created.data.token;
+		let base = this.api_url + '/app/satellite/';
+		let opts = { headers: { 'X-Session-ID': '', Cookie: '' } };
+		
+		// Follow the bootstrap token route, without the test client's user session.
+		for (let path of [
+			'config?t=' + token + '&t=' + token,
+			'upgrade?t=' + token + '&s=satunit1&s=satunit1',
+			'install?t=' + token + '&os=windows&os=windows',
+			'core?t=' + token + '&os=linux&arch=x64&arch=x64',
+			'install?t=' + token + '&groups=main,,build'
+		]) {
+			let { data } = await this.request.json( base + path, false, opts );
+			assert.equal( data.code, 'api', 'invalid query options receive a validation error' );
+		}
+		
+		let install = await this.request.get( base + 'install?t=' + token + '&os=windows&groups=main,build&enabled=0&custom_label=worker', opts );
+		assert.equal( install.resp.statusCode, 200 );
+		assert.match( install.data.toString(), /^\$base_url\s+=\s+"https?:\/\//m );
+		
+		let { data: config } = await this.request.json( base + 'config?t=' + token, false, opts );
+		assert.deepEqual( config.initial, {
+			title: '', icon: '', enabled: false, groups: ['main', 'build'],
+			custom_data: { unit_test: true }, custom_label: 'worker'
+		}, 'config carries typed options and custom metadata' );
+		
+		// Requests enforce token expiration even before maintenance removes the record.
+		this.xy.transferTokens[token].expires = Tools.timeNow(true);
+		let expired = await this.request.json( base + 'config?t=' + token, false, opts );
+		assert.equal( expired.data.code, 'satellite' );
+	},
+	
+	async function test_satellite_release_request_validation(test) {
+		let url = this.api_url + '/app/get_satellite_releases/v1';
+		for (let query of ['verbose=yes', 'verbose=1&verbose=1']) {
+			let { data } = await this.request.json( url + '?' + query, false );
+			assert.equal( data.code, 'api', 'invalid release options receive a validation error' );
+		}
+		
+		// Exercise the UI's verbose query with cached data and no upstream request.
+		let cache_file = Path.join( this.xy.config.get('temp_dir'), 'xysat-releases.json' );
+		let releases = [{ tag_name: 'v1.2.3' }];
+		await fs.writeFile( cache_file, JSON.stringify(releases), { flag: 'wx' } );
+		try {
+			let { data: verbose } = await this.request.json( url + '?verbose=1', false );
+			assert.deepEqual( verbose, { code: 0, releases: ['latest', 'v1.2.3'], data: releases } );
+			let { data: brief, resp: default_resp } = await this.request.json( url + '?verbose=false', false );
+			assert.deepEqual( brief, { code: 0, releases: ['latest', 'v1.2.3'] } );
+			
+			let { data: uncached, resp: uncached_resp } = await this.request.json( url + '?ttl=0', false );
+			assert.deepEqual( uncached, brief );
+			assert.equal( uncached_resp.headers['cache-control'], 'public, max-age=0, must-revalidate' );
+			
+			for (let query of ['ttl=minutes', 'ttl=60&ttl=60']) {
+				let { data, resp } = await this.request.json( url + '?' + query, false );
+				assert.deepEqual( data, brief, 'an invalid TTL does not fail the request' );
+				assert.equal( resp.headers['cache-control'], default_resp.headers['cache-control'] );
+			}
+		}
+		finally { await fs.unlink(cache_file); }
 	},
 	
 	async function test_satellite_install_api_key_with_legacy_support_disabled(test) {
@@ -143,15 +222,35 @@ exports.tests = [
 		assert.ok( !!data.code, 'expected error for missing id' );
 	},
 
+	async function test_api_server_request_validation(test) {
+		for (const [endpoint, fields] of [
+			['update_server', { title: [] }],
+			['update_server', { icon: {} }],
+			['update_server', { enabled: 'yes' }],
+			['update_server', { groups: { length: 0 } }],
+			['update_server', { groups: [42] }],
+			['update_server', { maxJobs: -1 }],
+			['update_server', { userData: [] }],
+			['update_server_data', { data: {}, replace: 'yes' }],
+			['update_server_data', { data: [], userData: {} }],
+			['watch_server', { duration: [60] }],
+			['watch_server', { duration: '9007199254740991' }],
+			['create_snapshot', { server: ['satunit1'] }]
+		]) {
+			let { data } = await this.request.json( this.api_url + '/app/' + endpoint + '/v1', { id: 'satunit1', ...fields } );
+			assert.equal( data.code, 'api', 'malformed request receives a validation error from ' + endpoint );
+		}
+	},
+	
 	async function test_api_update_server(test) {
 		// update server metadata (disable autoGroup to set explicit groups)
 		let groupId = this.group_final_id; // created in groups suite
-		let { data } = await this.request.json( this.api_url + '/app/update_server/v1', {
+		let { data } = await this.request.json( this.api_url + '/app/update_server/v1?autoGroup=false&maxJobs=0', {
 			id: 'satunit1',
 			title: 'UT Server',
 			enabled: true,
 			icon: 'server',
-			autoGroup: false,
+			custom_metadata: { unit_test: true },
 			groups: groupId ? [ groupId ] : []
 		});
 		assert.ok( data.code === 0, 'successful api response' );
@@ -163,6 +262,9 @@ exports.tests = [
 		assert.ok( data.code === 0, 'successful api response' );
 		assert.ok( data.server && data.server.title === 'UT Server', 'unexpected server title' );
 		assert.ok( data.server.icon === 'server', 'unexpected server icon' );
+		assert.equal( data.server.autoGroup, false );
+		assert.equal( data.server.maxJobs, 0 );
+		assert.deepEqual( data.server.custom_metadata, { unit_test: true } );
 		if (this.group_final_id) {
 			assert.ok( Array.isArray(data.server.groups), 'expected groups array' );
 			assert.ok( data.server.groups.includes(this.group_final_id), 'expected server to include final group' );
@@ -253,7 +355,8 @@ exports.tests = [
 		// update server user data
 		let { data } = await this.request.json( this.api_url + '/app/update_server_data/v1', {
 			id: 'satunit1',
-			data: { "added": "zzz" }
+			userData: { added: 'zzz', length: 0, nested: [1, 2] },
+			replace: 'false'
 		});
 		assert.ok( data.code === 0, 'successful api response' );
 	},
@@ -266,6 +369,8 @@ exports.tests = [
 		assert.ok( !!data.server.userData, 'userData object missing' );
 		assert.ok( data.server.userData.foo == "bar1", 'unexpected foo result in user data' );
 		assert.ok( data.server.userData.added == "zzz", 'unexpected added result in user data' );
+		assert.equal( data.server.userData.length, 0 );
+		assert.deepEqual( data.server.userData.nested, [1, 2] );
 	},
 	
 	async function test_api_get_servers_admin_snapshot(test) {
@@ -284,14 +389,32 @@ exports.tests = [
 		assert.ok( data.summaries && typeof data.summaries === 'object', 'expected summaries object' );
 	},
 
-	async function test_api_stub_watch_server(test) {
-		// stubbed: skip watch_server
-		assert.ok(true, 'stub watch_server');
+	async function test_api_watch_server_duration(test) {
+		const id = 'satunit1';
+		const url = this.api_url + '/app/watch_server/v1';
+		const start = Tools.timeNow(true);
+		
+		try {
+			let { data } = await this.request.json( url + '?duration=60', { id } );
+			assert.equal( data.code, 0 );
+			let expiration = this.xy.state.watches.servers[id];
+			assert.ok( Number.isSafeInteger(expiration) && expiration >= start + 60 && expiration <= Tools.timeNow(true) + 60 );
+		}
+		finally {
+			let { data } = await this.request.json( url + '?duration=0', { id } );
+			assert.equal( data.code, 0 );
+			assert.equal( this.xy.state.watches.servers[id], undefined, 'zero cancels the watch' );
+		}
 	},
 
-	async function test_api_stub_delete_server(test) {
-		// stubbed: skip delete_server
-		assert.ok(true, 'stub delete_server');
+	async function test_api_delete_server_false_history(test) {
+		// An offline ID gives us the keep-history path without uninstalling a server.
+		const url = this.api_url + '/app/delete_server/v1';
+		let invalid = await this.request.json( url, { id: 'inactive_test_server', history: ['true'] } );
+		assert.equal( invalid.data.code, 'api' );
+		let { data } = await this.request.json( url + '?history=false', { id: 'inactive_test_server' } );
+		assert.equal( data.code, 'server' );
+		assert.match( data.description, /gone offline/ );
 	},
 	
 	async function test_api_create_snapshot(test) {

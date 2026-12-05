@@ -517,6 +517,64 @@ exports.tests = [
 		assert.ok( data.group.hostname_match === '^satunit', "unexpected hostname_match" );
 	},
 
+	async function test_api_update_group_validates_known_fields(test) {
+		const url = this.api_url + '/app/update_group/v1';
+		for (const params of [
+			{ title: [] }, { icon: {} }, { hostname_match: ['.+'] }, { notes: 1 },
+			{ alert_actions: { length: 0 } }, { max_jobs_per_server: -1 }, { max_jobs_per_server: 1.5 }
+		]) {
+			let { data } = await this.request.json( url, { id: this.group_id, ...params } );
+			assert.equal( data.code, 'api', 'rejected malformed group update' );
+		}
+	},
+
+	async function test_api_multi_update_group(test) {
+		const url = this.api_url + '/app/multi_update_group/v1';
+		const id = this.group_id;
+		// Read storage because the in-memory list refreshes after the response.
+		const readGroup = () => new Promise( (resolve, reject) => {
+			this.storage.listFind( 'global/groups', { id }, (err, group) => err ? reject(err) : resolve(group) );
+		});
+		const before = Tools.copyHash( await readGroup(), true );
+		
+		for (const items of [{ length: 1 }, [], [null], [ { id, notes: 'Unapplied' }, { id: 'unused_group', sort_order: '0' } ]]) {
+			let { data } = await this.request.json( url, { items } );
+			assert.equal( data.code, 'api', 'rejected malformed group batch' );
+		}
+		assert.deepEqual( await readGroup(), before );
+		
+		const fields = { sort_order: 0, notes: 'Bulk edit', custom_data: { source: 'unit test' } };
+		let { data } = await this.request.json( url, { items: [{ id, ...fields }] } );
+		assert.equal( data.code, 0 );
+		assert.deepEqual( await readGroup(), { ...before, ...fields } );
+	},
+
+	async function test_api_watch_group(test) {
+		const url = this.api_url + '/app/watch_group/v1';
+		const id = this.group_id;
+		const statePath = 'watches.groups.' + id;
+		for (const duration of [[60], -1, 1.5, Number.MAX_SAFE_INTEGER]) {
+			let { data } = await this.request.json( url, { id, duration } );
+			assert.equal( data.code, 'api', 'rejected invalid watch duration' );
+		}
+		
+		const query = '?id=' + encodeURIComponent(id) + '&duration=';
+		const started = Tools.timeNow(true);
+		let { data } = await this.request.json( url + query + '60', {} );
+		try {
+			assert.equal( data.code, 0 );
+			const expires = this.xy.getState(statePath);
+			assert.ok( Number.isSafeInteger(expires) && (expires >= started + 60) && (expires <= Tools.timeNow(true) + 60) );
+			
+			let { data: stopped } = await this.request.json( url + query + '0', {} );
+			assert.equal( stopped.code, 0 );
+			assert.equal( this.xy.getState(statePath), undefined );
+		}
+		finally {
+			if (this.xy.getState(statePath)) this.xy.deleteState(statePath);
+		}
+	},
+
 	async function test_api_delete_group_missing_id(test) {
 		// delete without id should error
 		let { data } = await this.request.json( this.api_url + '/app/delete_group/v1', {} );
@@ -540,16 +598,6 @@ exports.tests = [
 		let { data } = await this.request.json( this.api_url + '/app/get_group/v1', { id: this.group_id } );
 		assert.ok( !!data.code, "expected error for missing group" );
 		delete this.group_id;
-	},
-
-	async function test_api_stub_multi_update_group(test) {
-		// stubbed: skip multi_update_group
-		assert.ok(true, 'stub multi_update_group');
-	},
-
-	async function test_api_stub_watch_group(test) {
-		// stubbed: skip watch_group
-		assert.ok(true, 'stub watch_group');
 	},
 
 	async function test_api_create_group_final(test) {

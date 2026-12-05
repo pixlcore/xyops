@@ -118,6 +118,34 @@ module.exports = {
 			assert.ok( data.params.foo === 'bar', 'found our value in params' );
 		},
 		
+		async function test_api_docs_validation(test) {
+			const docsUrl = this.api_url + '/app/get_doc/v1';
+			const searchUrl = this.api_url + '/app/search_docs/v1';
+			const get = async url => JSON.parse( (await this.request.get(url)).data.toString() );
+			
+			let welcome = await get( docsUrl + '?doc=welcome&anchor=&sub=welcome' );
+			assert.equal( welcome.code, 0 );
+			assert.match( welcome.text, /^# / );
+			
+			// The viewer encodes the search term for navigation, then for the query string.
+			const anchor = encodeURIComponent( encodeURIComponent('100%') );
+			let search = await get( docsUrl + '?doc=search&anchor=' + anchor );
+			assert.equal( search.code, 0 );
+			assert.match( search.text, /&ldquo;100%&rdquo;/ );
+			assert.equal( (await get(searchUrl + '?anchor=server&limit=1')).code, 0 );
+			
+			for (const url of [
+				docsUrl + '?doc=welcome&doc=index',
+				docsUrl + '?doc=search&anchor=server&anchor=plugin',
+				searchUrl + '?anchor=server&limit=0',
+				searchUrl + '?anchor=server&limit=1.5',
+				searchUrl + '?anchor=server&limit=9007199254740992',
+				searchUrl + '?anchor=server&limit=1&limit=2'
+			]) {
+				assert.equal( (await get(url)).code, 'api', 'rejected invalid documentation query' );
+			}
+		},
+		
 		async function test_api_error_redacts_sensitive_headers(test) {
 			// Exercise the centralized error logger directly, so no real credentials
 			// ever have to pass through the test server or reach a log file.

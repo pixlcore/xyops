@@ -582,6 +582,25 @@ exports.tests = [
 		this.scheduler_plugin_id = data.plugin.id;
 	},
 	
+	async function test_api_scheduler_plugin_request_validation(test) {
+		const url = this.api_url + '/app/test_scheduler_plugin/v1';
+		const id = this.scheduler_plugin_id;
+		
+		for (const params of [
+			{ params: [] },
+			{ epoch: '60' },
+			{ epoch: 1e20 },
+			{ timezone: 'Invalid/Timezone' }
+		]) {
+			let { data } = await this.request.json( url, { id, ...params } );
+			assert.equal( data.code, 'api', 'malformed preview receives a validation error' );
+		}
+		
+		let { data } = await this.request.json( url, { id, timezone: 'UTC', epoch: 0, params: {} } );
+		assert.equal( data.code, 0 );
+		assert.deepEqual( data.data.items, [true], 'a valid preview returns the plugin output' );
+	},
+	
 	async function test_scheduler_plugin(test) {
 		// test epoch = 1766111340 (2025/12/18 18:29:00 Pacific)
 		let self = this;

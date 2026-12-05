@@ -336,6 +336,7 @@ Page.Secrets = class Secrets extends Page.PageUtils {
 		// exit from edit mode
 		if (this.fields) {
 			this.secret.names = (this.fields || []).map( function(field) { return field.name; } );
+			delete this.secret.fields; // Keep later metadata-only saves from resending plaintext.
 			delete this.fields;
 		}
 		this.renderSecretEditor();

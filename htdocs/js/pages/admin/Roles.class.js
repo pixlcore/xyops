@@ -120,7 +120,7 @@ Page.Roles = class Roles extends Page.PageUtils {
 		
 		item.enabled = !!$(elem).is(':checked');
 		
-		app.api.post( 'app/update_role', item, function(resp) {
+		app.api.post( 'app/update_role', { id: item.id, enabled: item.enabled }, function(resp) {
 			if (!self.active) return; // sanity
 			
 			if (item.enabled) $(elem).closest('ul').removeClass('disabled');

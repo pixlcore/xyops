@@ -560,7 +560,7 @@ Page.Dashboard = class Dashboard extends Page.PageUtils {
 	
 	do_edit_event_from_list(elem) {
 		// edit event from list
-		var id = $(elem).data('event');
+		var id = $(elem).attr('data-event');
 		var event = find_object( this.favoriteEvents, { id } );
 		
 		if (event.type == 'workflow') Nav.go( '#Workflows?sub=edit&id=' + event.id );
@@ -569,14 +569,14 @@ Page.Dashboard = class Dashboard extends Page.PageUtils {
 	
 	do_run_event_from_list(elem) {
 		// run event from list
-		var id = $(elem).data('event');
+		var id = $(elem).attr('data-event');
 		var event = find_object( this.favoriteEvents, { id } );
 		this.doRunEvent( event );
 	}
 	
 	go_hist_from_list(elem) {
 		// jump over to rev history for specific event
-		var id = $(elem).data('event');
+		var id = $(elem).attr('data-event');
 		Nav.go('Search?event=' + id);
 	}
 	

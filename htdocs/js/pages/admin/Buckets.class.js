@@ -657,6 +657,9 @@ Page.Buckets = class Buckets extends Page.PageUtils {
 		catch (err) {
 			return app.doError("Failed to parse JSON in bucket data: " + err);
 		}
+		if (!this.bucketData || (typeof(this.bucketData) != 'object')) {
+			return app.doError("Bucket data must be a JSON object or array.");
+		}
 		
 		if (!bucket.title.length) {
 			return app.badField('#fe_bu_title', "Please enter a title for the bucket.");

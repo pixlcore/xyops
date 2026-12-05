@@ -165,6 +165,46 @@ exports.tests = [
         assert.ok( Array.isArray(data.role.categories) && data.role.categories[0] === 'general', 'unexpected categories content' );
     },
 
+	async function test_api_role_request_validation(test) {
+		const create_url = this.api_url + '/app/create_role/v1';
+		const update_url = this.api_url + '/app/update_role/v1';
+		const get_url = this.api_url + '/app/get_role/v1';
+		const id = this.role_id;
+		const { data: before } = await this.request.json( get_url, { id } );
+		assert.equal( before.code, 0 );
+		
+		for (const fields of [
+			{ title: ['Invalid Role'] },
+			{ title: ' ' },
+			{ enabled: 'false' },
+			{ icon: {} },
+			{ privileges: [] },
+			{ privileges: { view_jobs: false } },
+			{ privileges: { view_jobs: 0 } },
+			{ privileges: { view_jobs: 'true' } },
+			{ categories: 'general' },
+			{ groups: [42] }
+		]) {
+			let created = await this.request.json( create_url, { title: 'Invalid Role', ...fields } );
+			assert.equal( created.data.code, 'api', 'invalid role creation received a validation error' );
+			let updated = await this.request.json( update_url, { id, ...fields } );
+			assert.equal( updated.data.code, 'api', 'invalid role update received a validation error' );
+		}
+		
+		const { data: after } = await this.request.json( get_url, { id } );
+		assert.deepEqual( after.role, before.role, 'invalid requests leave the role intact' );
+		
+		let { data } = await this.request.json( update_url, {
+			id, privileges: { view_jobs: 1 }, groups: [], custom_data: { unit_test: true }
+		});
+		assert.equal( data.code, 0, 'accepts UI grants and a sparse update' );
+		const { data: saved } = await this.request.json( get_url, { id } );
+		assert.deepEqual( saved.role.privileges, { view_jobs: 1 } );
+		assert.deepEqual( saved.role.groups, [] );
+		assert.deepEqual( saved.role.custom_data, { unit_test: true } );
+		assert.equal( saved.role.title, before.role.title );
+	},
+	
     async function test_api_delete_role_missing_id(test) {
         // delete without id should error
         let { data } = await this.request.json( this.api_url + '/app/delete_role/v1', {} );

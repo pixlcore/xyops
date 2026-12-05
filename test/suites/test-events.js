@@ -217,6 +217,46 @@ function createWorkflowNodeValidationFixture(type, fields) {
 
 exports.tests = [
 
+	async function test_api_event_rejects_malformed_write_values(test) {
+		for (const method of ['create_event', 'update_event']) {
+			const f = createParamAPIFixture();
+			const base = (method == 'create_event') ? { ...f.event, id: 'new_event' } : { id: f.event.id };
+			for (const [field, value] of [
+				['title', ['Bad Title']], ['icon', {}], ['notes', 1], ['update_state', []],
+				['triggers', { length: 1 }], ['triggers', [null]], ['triggers', [{ type: 1 }]],
+				['triggers', [{ type: 'schedule', params: 'bad' }]], ['fields', [null]]
+			]) {
+				assert.equal( f.invoke(method, { ...base, [field]: value }).code, 'api', method + ': rejected invalid ' + field );
+			}
+			assert.equal( f.writes.length, 0 );
+		}
+	},
+	
+	async function test_api_event_rejected_update_preserves_cached_triggers(test) {
+		const f = createParamAPIFixture();
+		f.event.triggers = [{ type: 'schedule', enabled: true, params: { caller: 'old value' } }];
+		f.event.fields = [{ id: 'caller', type: 'hidden', value: 'old value' }];
+		
+		// The request inherits saved triggers, but fails category validation.
+		assert.equal( f.invoke('update_event', {
+			id: f.event.id, category: 'missing_category', fields: [{ id: 'caller', type: 'hidden', value: 'new value' }]
+		}).code, 'api' );
+		assert.equal( f.event.triggers[0].params.caller, 'old value' );
+		assert.equal( f.writes.length, 0 );
+	},
+	
+	async function test_api_event_run_validates_selection_and_test_flag(test) {
+		const f = createParamAPIFixture();
+		assert.equal( f.invoke('run_event', { id: [f.event.id] }).code, 'api' );
+		assert.equal( f.invoke('run_event', { title: [f.event.title] }).code, 'api' );
+		assert.equal( f.invoke('run_event', { id: f.event.id, test: {} }).code, 'api' );
+		
+		// The query string 'false' must not enable test mode for a disabled event.
+		f.event.enabled = false;
+		assert.equal( f.invoke('run_event', { id: f.event.id }, { test: 'false' }).code, 'event' );
+		assert.equal( f.jobs.length, 0 );
+	},
+	
 	async function test_api_event_writes_preserve_legacy_and_custom_properties(test) {
 		// Keep Event write behavior unchanged, including arbitrary properties.
 		// Job-only fields are filtered later when the saved Event is copied.
@@ -406,6 +446,7 @@ exports.tests = [
 		for (var method of ['create_category', 'update_category', 'multi_update_category']) {
 			for (var supplied of [true, false]) {
 				if ((method == 'create_category') && !supplied) continue;
+				if ((method == 'multi_update_category') && supplied) continue;
 				var f = createActionAPIFixture();
 				f.user.categories = f.user.groups = [];
 				Object.assign(f.user.privileges, { create_categories: true, edit_categories: true });
@@ -417,7 +458,7 @@ exports.tests = [
 				var params = { id: (method == 'create_category') ? 'new_cat' : 'param_cat', title: 'Bucket Category' };
 				if (supplied) params.actions = [action];
 				else f.api.categories[0].actions = [action];
-				if (method == 'multi_update_category') params = { items: [params] };
+				if (method == 'multi_update_category') params = { items: [{ id: params.id, sort_order: 0 }] };
 				assert.equal(f.invoke(method, Tools.copyHash(params, true)).code, 'access', method + ': category store denied');
 				assert.equal(f.writes.length, 0, 'denied category was not saved');
 				f.user.privileges.edit_buckets = true;
@@ -540,8 +581,8 @@ exports.tests = [
 	},
 	
 	async function test_api_category_action_writes(test) {
-		// Cover single and bulk writes, preserving scoped editing for accessible
-		// targets while denying foreign categories, groups and archived replays.
+		// Cover explicit action edits and the saved actions on reordered categories.
+		// Check access to target categories, groups and archived replays.
 		for (var method of ['create_category', 'update_category', 'multi_update_category']) {
 			for (var restriction of ['category', 'group', 'replay']) {
 				if (method == 'multi_update_category' && restriction == 'category') continue; // bulk requires all categories
@@ -563,7 +604,10 @@ exports.tests = [
 				}
 				var params = { id: (method == 'create_category') ? 'new_cat' : 'param_cat', title: 'Category', actions: [runEventAction()] };
 				if (f.user.categories.length) f.user.categories.push('new_cat');
-				if (method == 'multi_update_category') params = { items: [params] };
+				if (method == 'multi_update_category') {
+					f.api.categories[0].actions = params.actions;
+					params = { items: [{ id: params.id, sort_order: 0 }] };
+				}
 				var invoke = () => new Promise(resolve => f.api['api_' + method]({ params, request: { method: 'POST' } }, resolve));
 				assert.equal((await invoke()).code, 'access', method + '/' + restriction + ': unsafe category action denied');
 				assert.equal(f.writes.length, 0, 'rejected category changes are not saved');
@@ -1100,6 +1144,18 @@ exports.tests = [
 		assert.ok( Tools.findObject(data.event.triggers, { type: 'magic' }).token, 'Magic Link key was hashed' );
 	},
 	
+	async function test_api_event_launch_rejects_malformed_inline_json(test) {
+		// An inline envelope must be a nonblank string containing a JSON object.
+		var manual = createParamAPIFixture();
+		var magic = createMagicAPIFixture();
+		for (var json of ['', ' ', false, null, {}, '[]', 'null', '{']) {
+			assert.equal(manual.invoke('run_event', { id: manual.event.id, json }).code, 'api');
+			assert.equal(magic.invoke({ json }).code, 'api');
+		}
+		assert.equal(manual.jobs.length, 0);
+		assert.equal(magic.jobs.length, 0);
+	},
+	
 	async function test_api_magic_filters_undefined_params(test) {
 		// Unknown names stay available as request metadata, but never become
 		// job params or process environment variables, regardless of transport.
@@ -1586,9 +1642,20 @@ exports.tests = [
 
 	async function test_api_get_event_history(test) {
 		// fetch history for our event
-		let { data } = await this.request.json( this.api_url + '/app/get_event_history/v1', { id: this.event_id, limit: 50 } );
+		const url = this.api_url + '/app/get_event_history/v1';
+		let { data } = await this.request.json( url, { id: this.event_id, limit: 50 } );
 		assert.ok( data.code === 0, "successful api response" );
 		assert.ok( Array.isArray(data.rows), "expected rows array" );
+		
+		let { data: raw } = await this.request.get( url + '?id=' + encodeURIComponent(this.event_id) + '&offset=0&limit=1&sort_dir=-1' );
+		let page = JSON.parse(raw.toString());
+		assert.equal( page.code, 0 );
+		assert.equal( page.rows.length, 1 );
+		
+		for (const params of [{ limit: '1row' }, { limit: 0 }, { offset: -1 }, { sort_by: [] }, { sort_dir: 2 }]) {
+			let { data } = await this.request.json( url, { id: this.event_id, ...params } );
+			assert.equal( data.code, 'api', 'rejected invalid event history options' );
+		}
 		assert.ok( data.list && (data.list.length >= 1), "expected at least one history record" );
 	},
 
@@ -1706,7 +1773,10 @@ exports.tests = [
 
 	async function test_api_delete_event(test) {
 		// delete our event
-		let { data } = await this.request.json( this.api_url + '/app/delete_event/v1', { id: this.event_id } );
+		const url = this.api_url + '/app/delete_event/v1';
+		let { data: bad } = await this.request.json( url, { id: this.event_id, delete_jobs: 'false' } );
+		assert.equal( bad.code, 'api', 'rejected a non-boolean delete_jobs flag before deleting the event' );
+		let { data } = await this.request.json( url, { id: this.event_id, delete_jobs: false } );
 		assert.ok( data.code === 0, "successful api response" );
 	},
 

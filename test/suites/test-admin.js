@@ -51,8 +51,9 @@ function runMockAdminExport(opts) {
 		response.writeHead = function() {};
 		
 		admin.requireMaster = function() { return true; };
-		// Use the real boundary validator in this isolated exporter fixture too.
+		// Use the real boundary validators in this isolated exporter fixture too.
 		admin.requireSimpleSearchQuery = API.prototype.requireSimpleSearchQuery;
+		admin.validateOptionalParams = API.prototype.validateOptionalParams;
 		admin.loadSession = function(args, callback) {
 			callback(null, { id: 'session' }, { username: 'admin' });
 		};
@@ -105,7 +106,7 @@ function runMockAdminExport(opts) {
 		
 		try {
 			admin.api_admin_export_data({
-				params: opts.params || { items: opts.items },
+				params: opts.params || (('items' in opts) ? { items: opts.items } : {}),
 				query: opts.query || {},
 				request: { headers: {} },
 				response: response
@@ -157,6 +158,37 @@ async function waitForJobGone(ctx, matcher, opts = {}) {
 }
 
 exports.tests = [
+	
+	async function test_echo_validates_delay_and_preserves_payload(test) {
+		var url = this.api_url + '/app/echo/v1';
+		var { data } = await this.request.json(url + '?sleep=0', { custom: { value: true } });
+		assert.deepEqual(data.params.custom, { value: true });
+		
+		for (var sleep of ['-1', '1.5', '30001']) {
+			var { data } = await this.request.json(url + '?sleep=' + sleep, false);
+			assert.equal(data.code, 'api');
+		}
+	},
+	
+	async function test_message_and_sso_logout_bootstrap_fields(test) {
+		async function getMessageQuery(ctx, path) {
+			var { data } = await ctx.request.get(ctx.api_url + '/app/' + path);
+			var match = data.toString().match(/src="\/api\/app\/config\?([^"]*)"/);
+			assert.ok(match, 'page includes the bootstrap script');
+			return new URLSearchParams(match[1]);
+		}
+		
+		var message = await getMessageQuery(this, 'message/v1?title=Notice&description=Detail&unused=extra');
+		assert.deepEqual(Object.fromEntries(message), { code: '1', title: 'Notice', description: 'Detail' });
+		
+		var logout = await getMessageQuery(this, 'sso_logout/v1?title=Other&description=Other&type=error');
+		assert.match(logout.get('title'), /Logout Successful$/);
+		assert.match(logout.get('description'), /Identity Provider/);
+		assert.equal(logout.get('type'), 'info');
+		
+		var { data } = await this.request.json(this.api_url + '/app/message/v1', { title: ['Notice'] });
+		assert.equal(data.code, 'api');
+	},
 	
 	async function test_admin_mutations_require_write_methods(test) {
 		// Check real HTTP routing for authenticated requests, including legacy URLs.
@@ -275,6 +307,76 @@ exports.tests = [
 		assert.match(result.data.toString(), /Terminal\.class\.js/, 'terminal page contains its UI script');
 	},
 
+	async function test_api_get_multiple_validation(test) {
+		const url = this.api_url + '/app/get_multiple/v1';
+		
+		// GET selectors and flags arrive as strings.
+		let { data: raw } = await this.request.get( url + '?lists=events,categories&jobs=0&state=false&alerts=true' );
+		let result = JSON.parse(raw.toString());
+		assert.equal( result.code, 0 );
+		assert.ok( Array.isArray(result.events) && Array.isArray(result.categories) );
+		assert.ok( 'activeAlerts' in result );
+		assert.ok( !('activeJobs' in result) && !('state' in result) );
+		
+		let { data: enabled } = await this.request.get( url + '?lists=events&jobs=1' );
+		assert.ok( 'activeJobs' in JSON.parse(enabled.toString()) );
+		
+		// A JSON client can request only live data with an empty list selector.
+		let { data } = await this.request.json( url, { lists: [], jobs: true, alerts: 0, state: false } );
+		assert.equal( data.code, 0 );
+		assert.ok( 'activeJobs' in data );
+		assert.ok( !('activeAlerts' in data) && !('state' in data) );
+		
+		for (const params of [{}, { lists: { length: 0 } }, { lists: [], jobs: [] }, { lists: [], stats: 'maybe' }]) {
+			let { data } = await this.request.json( url, params );
+			assert.equal( data.code, 'api', 'rejected malformed get_multiple parameters' );
+		}
+		
+		let { data: invalidList } = await this.request.json( url, { lists: ['unknown_list'] } );
+		assert.equal( invalidList.code, 'admin', 'rejected an unrecognized list name' );
+	},
+
+	async function test_api_marketplace_extension_validation(test) {
+		const api = Object.assign(new API(), {
+			master: true,
+			config: { get: () => ({}) },
+			api: { logError() {} },
+			loadSession(args, callback) { callback(new Error('Stop before Marketplace lookup')); }
+		});
+		const id = 'myorg/xyext-example';
+		const invoke = (method, params, query = {}) => new Promise(resolve => {
+			api['api_' + method]({ params, query, request: { method: 'POST' } }, resolve);
+		});
+		
+		for (const method of ['create_extension', 'update_extension']) {
+			for (const params of [
+				{ id: [id], version: 'v1.0.0' }, { id: 'xyext-example', version: 'v1.0.0' },
+				{ id, version: ['v1.0.0'] }, { id, version: 'delete' },
+				{ id, version: 'v1.0.0', restart: 'false' }
+			]) {
+				assert.equal( (await invoke(method, params)).code, 'api' );
+			}
+			const body = { id, version: 'v1.0.0', restart: true };
+			const query = { id: [], version: 'delete', restart: '0' };
+			assert.equal( (await invoke(method, body, query)).code, 'session' );
+			assert.equal( (await invoke(method, {}, { id, version: 'v1.0.0' })).code, 'api' );
+		}
+		assert.equal( (await invoke('delete_extension', { id, restart: [] })).code, 'api' );
+		assert.equal( (await invoke('delete_extension', {}, { id })).code, 'api' );
+		
+		// Stop at the maintenance check. The delete route skips the release
+		// lookup even when a version is supplied in the body.
+		Object.assign(api, {
+			loadSession(args, callback) { callback(null, {}, {}); },
+			requireAdmin: () => true,
+			getMarketplaceMetadata(callback) { callback(null, { rows: [{ id, type: 'extension', versions: [] }] }); },
+			findInternalJobs: () => [{}]
+		});
+		let removed = await invoke('delete_extension', { id, version: 'v99.0.0' });
+		assert.equal( removed.code, 'ext' );
+		assert.match( removed.description, /maintenance job is already running/ );
+	},
+
   async function test_admin_get_servers(test) {
     // get live snapshot of servers and conductor peers
     let { data } = await this.request.json(this.api_url + '/app/get_servers/v1', {});
@@ -358,7 +460,11 @@ exports.tests = [
 				'cap:unit-test-other': { count: 1, max: 3, expires: Tools.timeNow(true) + 86400 }
 			};
 			
-			let { data } = await this.request.json(this.api_url + '/app/admin_reset_job_rate_limits/v1', { id: 'cap:unit-test-api' });
+			let { data } = await this.request.json(this.api_url + '/app/admin_reset_job_rate_limits/v1', { id: '' });
+			assert.equal(data.code, 'api', 'an empty pool ID is rejected');
+			assert.deepEqual(Object.keys(this.xy.jobRateLimits), ['cap:unit-test-api', 'cap:unit-test-other'], 'an invalid ID leaves all pools intact');
+			
+			({ data } = await this.request.json(this.api_url + '/app/admin_reset_job_rate_limits/v1', { id: 'cap:unit-test-api' }));
 			assert.ok(data.code === 0, 'successful individual rate limit reset response');
 			assert.equal('cap:unit-test-api' in this.xy.jobRateLimits, false, 'selected rate limit pool was reset');
 			assert.equal('cap:unit-test-other' in this.xy.jobRateLimits, true, 'unselected rate limit pool was preserved');
@@ -380,6 +486,17 @@ exports.tests = [
     assert.ok(after <= this.server_add_before, 'server_add should not increase after reset');
   },
 
+	async function test_admin_delete_data_rejects_malformed_items(test) {
+		// A later invalid item must reject the entire selection before a job starts.
+		const scheduler_enabled = this.xy.getState('scheduler.enabled');
+		const { data } = await this.request.json(this.api_url + '/app/admin_delete_data/v1', {
+			items: [ { type: 'list', key: 'global/unused-test-list' }, { type: 'index', index: 'unused_test_index', query: false } ]
+		});
+		assert.equal(data.code, 'api');
+		assert.match(data.description, /items\[1\]\.query/);
+		assert.equal(this.xy.getState('scheduler.enabled'), scheduler_enabled);
+	},
+	
   async function test_admin_delete_data_tags(test) {
     // delete only the tags list via background internal job
     let { data } = await this.request.json(this.api_url + '/app/admin_delete_data/v1', {
@@ -389,18 +506,19 @@ exports.tests = [
     await waitForJobGone(this, data.id, { timeoutMs: 20000 });
   },
 
-  async function test_admin_import_data_tags(test) {
-    // import sample tags from fixture via background job
-    let { data: raw } = await this.request.post(this.api_url + '/app/admin_import_data/v1', {
-      files: { file: 'test/fixtures/data-export-tags.txt' }
-    });
-    const body = (typeof raw === 'string') ? raw : raw.toString();
-    let data = {};
-    try { data = JSON.parse(body); }
-    catch (err) { assert.ok(false, 'invalid JSON response for admin_import_data'); }
-    assert.ok(data.code === 0 && data.id, 'successful import start with job id');
-    await waitForJobGone(this, data.id, { timeoutMs: 30000 });
-  },
+	async function test_admin_import_data_tags(test) {
+		// Import the fixture with the same multipart format field the browser uses.
+		let { data: raw } = await this.request.post(this.api_url + '/app/admin_import_data/v1', {
+			files: { file: 'test/fixtures/data-export-tags.txt' },
+			data: { format: 'xyops', danger: 'false' }
+		});
+		const body = (typeof raw === 'string') ? raw : raw.toString();
+		let data = {};
+		try { data = JSON.parse(body); }
+		catch (err) { assert.ok(false, 'invalid JSON response for admin_import_data'); }
+		assert.ok(data.code === 0 && data.id, 'successful import start with job id');
+		await waitForJobGone(this, data.id, { timeoutMs: 30000 });
+	},
 
 	async function test_admin_import_reloads_secret_cache(test) {
 		// Create a normal secret so we can capture a valid encrypted storage record.

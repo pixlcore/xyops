@@ -215,6 +215,28 @@ exports.tests = [
         assert.ok( data.code === 'tag', 'expected tag error when privilege is present' );
     },
 
+	async function test_api_key_validates_sparse_updates(test) {
+		const url = this.api_url + '/app/update_api_key/v1';
+		const id = this.api_key_id;
+		for (const [field, value] of [
+			['title', []], ['active', 'false'], ['privileges', { admin: 'false' }],
+			['roles', { length: 0 }], ['groups', [false]], ['expires', '0'], ['max_per_sec', -1]
+		]) {
+			let { data } = await this.request.json( url, { id, [field]: value } );
+			assert.equal( data.code, 'api', 'rejected invalid ' + field );
+		}
+		
+		// Keep a sparse update and verify the key through its documented GET form.
+		let { data } = await this.request.json( url, { id, active: true, custom_data: { source: 'unit test' } } );
+		assert.equal( data.code, 0 );
+		let fetched = await this.request.get( this.api_url + '/app/get_api_key/v1?id=' + encodeURIComponent(id) );
+		const result = JSON.parse( fetched.data.toString() );
+		assert.equal( result.code, 0 );
+		assert.equal( result.api_key.title, 'Unit Test API Key' );
+		assert.equal( result.api_key.active, 1 );
+		assert.deepEqual( result.api_key.custom_data, { source: 'unit test' } );
+	},
+	
     async function test_api_update_api_key_cannot_change_key_value(test) {
         // try to change the stored key hash (should be ignored)
         let before = await this.request.json( this.api_url + '/app/get_api_key/v1', { id: this.api_key_id } );

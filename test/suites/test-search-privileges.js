@@ -42,12 +42,17 @@ exports.tests = [
 			let { data } = await this.request.json(this.api_url + '/app/admin_export_data/v1', params);
 			assert.equal(data.code, 'search', 'admin_export_data validates item queries');
 			
-			// A download token must not bypass validation when its stored parameters
-			// are merged into the export request after crossing the HTTP boundary.
+			// Token issuance checks item shapes.  Downloads still validate the
+			// search syntax of queries supplied by a token.
 			let { data: token } = await this.request.json(this.api_url + '/app/get_transfer_token/v1', params);
-			assert.equal(token.code, 0);
-			let { data: exported } = await this.request.json(this.api_url + '/app/admin_export_data/v1', { token: token.token });
-			assert.equal(exported.code, 'search', 'export validates token item queries');
+			if (typeof(query) == 'string') {
+				assert.equal(token.code, 0);
+				let { data: exported } = await this.request.json(this.api_url + '/app/admin_export_data/v1', { token: token.token });
+				assert.equal(exported.code, 'search', 'export validates token item queries');
+			}
+			else {
+				assert.equal(token.code, 'api', 'token issuance rejects non-string item queries');
+			}
 		}
 		
 		// GET query strings take the same path as POST bodies for read APIs.
@@ -114,10 +119,15 @@ exports.tests = [
 		handler.doError = function(code, description, callback) { callback({ code, description }); return false; };
 		handler.dbSearchUpdate = function() { assert.fail('rejected query started a background search'); };
 		
-		for (var query of [' \n(category = "finance")\t', { mode: 'or', criteria: [] }]) {
+		for (var options of [
+			{ query: ' \n(category = "finance")\t' },
+			{ query: { mode: 'or', criteria: [] } },
+			{ max: 1.5 },
+			{ match: '[', regex: true }
+		]) {
 			var messages = [];
 			handler.ws_search_job_files({
-				params: { query, match: 'needle', loc: 'Search' },
+				params: { match: 'needle', loc: 'Search', ...options },
 				socket: { send(cmd, data) { messages.push({ cmd, data }); } }
 			});
 			assert.equal(messages[0].cmd, 'notify');

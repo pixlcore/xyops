@@ -148,7 +148,7 @@ RESPONSE=$(curl -sS -H "X-API-Key: $XYOPS_API_KEY" "$API_URL")
 echo "Response: $RESPONSE"
 ```
 
-The [write_bucket_data](api.md#write_bucket_data) API is designed to be rugged, and can easily handle getting bombarded with many jobs hitting it at once.  It uses locking to ensure the bucket data doesn't get corrupted.  Also, each request performs a "shallow merge" write into the data, so multiple "clients" (events / workflows) can read/write different properties in the same bucket at the same time.
+The [write_bucket_data](api.md#write_bucket_data) API uses locking to coordinate writes from concurrent jobs. By default, it shallow-merges an object into a stored object, so different jobs can write different properties in the same bucket. If either value is a top-level array, the write replaces the stored data with the supplied value.
 
 Of course, you can get similar functionality using the [Store Bucket](actions.md#store-bucket) and [Fetch Bucket](actions.md#fetch-bucket) actions, but this way you have complete control over when the data is read and written, and you're not limited to the start and completion of the job.
 

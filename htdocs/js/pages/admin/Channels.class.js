@@ -117,7 +117,8 @@ Page.Channels = class Channels extends Page.PageUtils {
 		
 		item.enabled = !!$(elem).is(':checked');
 		
-		app.api.post( 'app/update_channel', item, function(resp) {
+		// Keep the toggle independent of the other channel settings.
+		app.api.post( 'app/update_channel', { id: item.id, enabled: item.enabled }, function(resp) {
 			if (!self.active) return; // sanity
 			
 			if (item.enabled) $(elem).closest('ul').removeClass('disabled');
@@ -769,7 +770,8 @@ Page.Channels = class Channels extends Page.PageUtils {
 		channel.web_hook = $('#fe_ech_web_hook').val();
 		channel.run_event = $('#fe_ech_run_event').val();
 		channel.sound = $('#fe_ech_sound').val();
-		channel.max_per_day = parseInt( $('#fe_ech_max_per_day').val() );
+		// A blank daily limit means unlimited.  Preserve fractions for validation.
+		channel.max_per_day = Number( $('#fe_ech_max_per_day').val() );
 		channel.notes = $('#fe_ech_notes').val();
 		
 		if (!channel.title.length) {

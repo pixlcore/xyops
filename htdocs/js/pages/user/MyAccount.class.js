@@ -24,7 +24,7 @@ Page.MyAccount = class MyAccount extends Page.Base {
 		// setup upload system
 		ZeroUpload.setURL( '/api/app/upload_avatar' );
 		ZeroUpload.setMaxFiles( 1 );
-		ZeroUpload.setMaxBytes( 1 * 1024 * 1024 ); // 1 MB
+		ZeroUpload.setMaxBytes( 10 * 1024 * 1024 ); // 10 MB
 		ZeroUpload.setFileTypes( "image/jpeg", "image/png", "image/gif" );
 		ZeroUpload.on('start', this.uploadStart.bind(this) );
 		ZeroUpload.on('progress', this.uploadProgress.bind(this) );

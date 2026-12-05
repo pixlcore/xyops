@@ -134,7 +134,7 @@ Page.Categories = class Categories extends Page.PageUtils {
 		$rows.each( function(idx) {
 			var $row = $(this);
 			items.push({
-				id: $row.data('id'),
+				id: $row.attr('data-id'), // keep numeric-looking IDs as strings
 				sort_order: idx
 			});
 		});

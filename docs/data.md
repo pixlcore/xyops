@@ -229,7 +229,7 @@ An internal revision number for the bucket, incremented with each change.
 
 ### Bucket.data
 
-The user data stored in the bucket.  This is stored separately from the bucket object.
+The user-defined JSON object or array stored separately from the bucket definition.
 
 ### Bucket.files
 
@@ -1371,7 +1371,7 @@ An optional icon ID for the role, displayed in the UI.  Icons are sourced from [
 
 ### Role.privileges
 
-A list of privileges assigned to the role.  Each granted privilege is represented as a key-value pair, where the key is the privilege name and the value must be `true`.  Do not include privileges with falsey values such as `false`, `0`, `null`, or an empty string, as this can cause incorrect permission behavior.  A privilege must either be set to `true` or omitted entirely.  See [Privileges](privileges.md) for more information.
+An object of privileges assigned to the role.  Each key is a privilege name, and its value must be `true` or `1`.  Omit any privilege that the role does not grant.  See [Privileges](privileges.md) for more information.
 
 ### Role.categories
 
@@ -1454,10 +1454,10 @@ An array of secret fields.  These are stored encrypted.  Each element of the arr
 
 | Property Name | Type | Description |
 |---------------|------|-------------|
-| `name` | String | The name of the variable, e.g. `DB_PASSWORD`.  Use standard POSIX environment variable naming rules. |
+| `name` | String | A unique variable name within the vault, e.g. `DB_PASSWORD`. Start with an ASCII letter or underscore and use only ASCII letters, digits, and underscores. |
 | `value` | String | The value of the variable, e.g. `CorrectHorseBatteryStaple`. |
 
-Secret values are always stored as strings (as they are delivered via environment variables).  If you need to store binary data in a secret, you can encode it with [Base64](https://en.wikipedia.org/wiki/Base64).
+Secret values are stored as strings and may be empty or multiline. Environment variables require values without NUL bytes. Encode binary data with [Base64](https://en.wikipedia.org/wiki/Base64).
 
 ### Secret.names
 
@@ -2093,7 +2093,7 @@ The optional body of the request to send with the web hook.  This is typically a
 
 ### WebHook.timeout
 
-The maximum time to wait for a response from the web hook before timing out. This is specified in seconds.
+The maximum time to wait for a response from the web hook before timing out, in seconds. Set it to `0` to disable the timeout.
 
 ### WebHook.retries
 
