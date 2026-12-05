@@ -230,6 +230,52 @@ exports.tests = [
 		delete this.bucket_id;
 	},
 
+	async function test_api_bucket_file_operations_validate_stored_paths(test) {
+		const url = this.api_url + '/app/';
+		const { data: created } = await this.request.json( url + 'create_bucket/v1', { title: 'Legacy Bucket File Test' } );
+		assert.equal( created.code, 0 );
+		const id = created.bucket.id;
+		const filename = 'rgb-ramp.png';
+		const legacy_file = { filename, path: 'test-fixtures/missing-bucket-file.png' };
+		
+		// Seed older metadata directly. Current create/update requests reject it.
+		const saveFiles = files => new Promise((resolve, reject) => {
+			this.storage.put( 'buckets/' + id + '/files', files, err => err ? reject(err) : resolve() );
+		});
+		
+		try {
+			await saveFiles([legacy_file]);
+			const { data: raw } = await this.request.post( url + 'upload_bucket_files/v1', {
+				data: { id }, files: { file1: 'test/fixtures/' + filename }
+			});
+			const upload = JSON.parse(raw.toString());
+			assert.equal( upload.code, 'bucket' );
+			assert.match( upload.description, /Stored file path does not belong to this bucket/ );
+			
+			// Each delete operation can clean up legacy metadata without opening its referenced file.
+			let { data } = await this.request.json( url + 'delete_bucket_file/v1', { id, filename } );
+			assert.equal( data.code, 0 );
+			({ data } = await this.request.json( url + 'get_bucket/v1', { id } ));
+			assert.deepEqual( data.files, [] );
+			
+			await saveFiles([null, legacy_file]);
+			({ data } = await this.request.json( url + 'empty_bucket/v1', { id, files: true } ));
+			assert.equal( data.code, 0 );
+			({ data } = await this.request.json( url + 'get_bucket/v1', { id } ));
+			assert.deepEqual( data.files, [] );
+			
+			await saveFiles([null, legacy_file]);
+			({ data } = await this.request.json( url + 'delete_bucket/v1', { id } ));
+			assert.equal( data.code, 0 );
+		}
+		finally {
+			if (Tools.findObject(this.xy.buckets, { id })) {
+				await saveFiles([]);
+				await this.request.json( url + 'delete_bucket/v1', { id } );
+			}
+		}
+	},
+	
 	async function test_api_create_bucket_final(test) {
 		// create a new bucket for other suites to use later
 		let { data } = await this.request.json( this.api_url + '/app/create_bucket/v1', {
