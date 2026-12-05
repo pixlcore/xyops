@@ -2785,7 +2785,7 @@ Page.Base = class Base extends Page {
 		else if (this.event) filename = 'event-' + this.event.id + '-' + get_unique_id(16) + '-' + key + '.png';
 		else filename = '' + get_unique_id(16) + '-' + key + '.png';
 		
-		var clip_url = location.origin + '/files/' + app.username + '/' + filename;
+		var clip_url = location.origin + '/files/user/' + app.username + '/' + filename;
 		copyToClipboard(clip_url);
 		
 		// show intermediate progress in icon

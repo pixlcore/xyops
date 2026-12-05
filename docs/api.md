@@ -1627,7 +1627,7 @@ Upload one or more files for the authenticated user. This is a general-purpose u
 Notes:
 
 - Files are stored under a user-specific path and automatically expire per server configuration (see [file_expiration](config.md#file_expiration)).
-- Each file is stored at `files/USERNAME/FILENAME`, using a sanitized version of the uploaded filename.  Uploading the same filename again for the same user replaces the previous file.
+- Each file is stored at `files/user/USERNAME/FILENAME`, using a sanitized version of the uploaded filename. For API Key uploads, the key ID takes the place of `USERNAME`. Uploading the same filename again for the same user or API Key replaces the previous file.
 - This API is used by the graphing library to provide links to chart snapshot images.
 - HTTP POST field names are arbitrary; all files in the request are processed.
 
@@ -1639,7 +1639,7 @@ Example response:
 {
     "code": 0,
     "urls": [
-        "https://example.xyops.io/files/admin/report.csv"
+        "https://example.xyops.io/files/user/admin/report.csv"
     ]
 }
 ```
@@ -1737,7 +1737,7 @@ Example response:
 }
 ```
 
-The file is removed from storage and the job's `files` list.  To be clear, this API does not allow file deletion given any arbitrary storage path.  The specified `path` must be registered as a file inside the given job object, or else the API returns an error.
+The specified `path` must be attached to the job. The API removes the file from storage and from the job's output or input file list. For input files, non-admins can delete their own uploads when ownership is recorded in the storage path. Older input uploads can be deleted by an admin or left to expire. Bucket and ticket attachments are managed through their respective APIs.
 
 ### upload_job_input_files
 
@@ -1764,7 +1764,7 @@ Example response:
             "id": "fme4wijr73h",
             "date": 1754783040,
             "filename": "input.csv",
-            "path": "files/admin/bdY8zZ9nKynfFUb4xH6fA/input.csv",
+            "path": "files/input/user/8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918/bdY8zZ9nKynfFUb4xH6fA/input.csv",
             "size": 92615,
             "username": "admin"
         }
@@ -1799,8 +1799,8 @@ Behavior:
 
 Examples:
 
-- Direct URL: `GET https://example.xyops.io/files/admin/report.csv`
-- API form: `GET https://example.xyops.io/api/app/file/v1?path=admin/report.csv&download=1`
+- Direct URL: `GET https://example.xyops.io/files/user/admin/report.csv`
+- API form: `GET https://example.xyops.io/api/app/file/v1?path=user/admin/report.csv&download=1`
 
 
 
@@ -2793,7 +2793,7 @@ Example response:
 POST /api/app/delete_job/v1
 ```
 
-Delete a completed job, including logs and files. Requires the [delete_jobs](privileges.md#delete_jobs) privilege and a valid session or API Key, plus category/target access. Cannot delete active jobs.
+Delete a completed job, including logs and output files. Input files follow their own retention rules. Requires the [delete_jobs](privileges.md#delete_jobs) privilege and a valid session or API Key, plus category/target access. Cannot delete active jobs.
 
 Parameters:
 
@@ -5346,7 +5346,7 @@ Parameters (JSON):
 | `ticket` | String | **(Required)** The [Ticket.id](data.md#ticket-id) to attach files to. |
 | `save` | Boolean | Optional. If present and `true` the files will be attached to the ticket.  Otherwise, they are considered to be user content dropped onto the body. |
 
-Attach one or more file fields (any field names). Files auto-expire per [file_expiration](config.md#file_expiration) configuration setting.
+Attach one or more file fields (any field names). New uploads use the `files/tickets/` prefix and auto-expire per the [file_expiration](config.md#file_expiration) configuration setting.
 
 When `save` is `true`, the uploaded files are attached to the Ticket and the response contains its complete updated [Ticket.files](data.md#ticket-files) array.  When `save` is omitted or false, the files are intended for links embedded in the Ticket body, are not attached to the Ticket, and the response contains only the newly uploaded files.  These unattached body-editor files remain available until their configured expiration time.
 
@@ -5354,7 +5354,7 @@ Example request (JSON):
 
 ```json
 {
-  "ticket": "tmi9kl02hbb",
+  "ticket": "tmhzbmbagig",
   "save": true
 }
 ```
@@ -5369,7 +5369,7 @@ Example response:
 			"id": "fmi4us46yno",
 			"date": 1763487257,
 			"filename": "report-optimized.png",
-			"path": "files/tmhzbmbagig/admin/tQq3xZEQR2_vhvhh4L8WnA/report-optimized.png",
+			"path": "files/tickets/tmhzbmbagig/admin/tQq3xZEQR2_vhvhh4L8WnA/report-optimized.png",
 			"size": 29959,
 			"username": "admin",
 			"ticket": "tmhzbmbagig"
@@ -5393,12 +5393,12 @@ Parameters:
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The ticket ID. |
-| `path` | String | **(Required)** The storage path of the file to delete. |
+| `path` | String | **(Required)** The exact storage path from the ticket's `files` array. |
 
 Example request:
 
 ```json
-{ "id": "tmgpmoorz6p", "path": "files/tmgpmoorz6p/admin/abc123/log.txt" }
+{ "id": "tmgpmoorz6p", "path": "files/tickets/tmgpmoorz6p/admin/abc123/log.txt" }
 ```
 
 Example response:
@@ -5972,7 +5972,7 @@ The test job appears in the Internal Jobs panel and completes automatically.
 POST /api/app/bulk_search_delete_jobs/v1
 ```
 
-Start a background job to delete completed jobs in bulk by search query. Requires the [delete_jobs](privileges.md#delete_jobs) privilege.
+Start a background job to delete completed jobs in bulk by search query. This removes job logs and output files. Input files follow their own retention rules. Requires the [delete_jobs](privileges.md#delete_jobs) privilege.
 
 Parameters:
 

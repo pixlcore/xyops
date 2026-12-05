@@ -3806,7 +3806,7 @@ Here is an example in JSON format:
 	"id": "fmi4us46yno",
 	"date": 1763487257,
 	"filename": "report-optimized.png",
-	"path": "files/tmhzbmbagig/admin/tQq3xZEQR2_vhvhh4L8WnA/report-optimized.png",
+	"path": "files/tickets/tmhzbmbagig/admin/tQq3xZEQR2_vhvhh4L8WnA/report-optimized.png",
 	"size": 29959,
 	"username": "admin",
 	"ticket": "tmhzbmbagig"
