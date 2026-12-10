@@ -788,17 +788,17 @@ Page.Base = class Base extends Page {
 		var ext = '';
 		if (filename.match(/\.(\w+)$/)) ext = RegExp.$1.toLowerCase();
 		
-		if (ext.match(/^(jpg|jpe|jpeg|gif|bmp|png|webp)$/)) icon = 'file-image-outline';
-		else if (ext.match(/^(mp4|m4v|mkv|mov|avi|webm)$/)) icon = 'file-video-outline';
-		else if (ext.match(/^(mp3|m4a|ogg)$/)) icon = 'file-music-outline';
-		else if (ext.match(/^(txt|log|md)$/)) icon = 'file-document-outline';
-		else if (ext.match(/^(xml|dtd|json|yml|ini|js|mjs|ts|tsx|py|pl|rb|go|rs|php|html|css|conf|c|h|cpp|hpp)$/)) icon = 'file-code-outline';
+		if (ext.match(/^(jpg|jpe|jpeg|gif|bmp|png|webp|svg|avif|heic|heif|tif|tiff|ico)$/)) icon = 'file-image-outline';
+		else if (ext.match(/^(mp4|m4v|mkv|mov|avi|webm|mpg|mpeg|wmv)$/)) icon = 'file-video-outline';
+		else if (ext.match(/^(mp3|m4a|ogg|wav|flac|aac|opus)$/)) icon = 'file-music-outline';
+		else if (ext.match(/^(txt|log|md|rtf)$/)) icon = 'file-document-outline';
+		else if (ext.match(/^(xml|dtd|json|jsonl|ndjson|yml|yaml|toml|ini|conf|env|sql|js|mjs|cjs|jsx|ts|tsx|py|pl|rb|go|rs|php|html|htm|css|c|h|cpp|hpp|sh|bash|zsh|ps1|bat|cmd)$/)) icon = 'file-code-outline';
 		else if (ext.match(/^(csv|tsv)$/)) icon = 'file-delimited-outline';
-		else if (ext.match(/^(xls|xlsx)$/)) icon = 'file-table-outline';
-		else if (ext.match(/^(doc|docx)$/)) icon = 'file-word-outline';
-		else if (ext.match(/^(ppt|pptx)$/)) icon = 'file-powerpoint-outline';
+		else if (ext.match(/^(xls|xlsx|xlsm|ods)$/)) icon = 'file-table-outline';
+		else if (ext.match(/^(doc|docx|odt)$/)) icon = 'file-word-outline';
+		else if (ext.match(/^(ppt|pptx|odp)$/)) icon = 'file-powerpoint-outline';
 		else if (ext.match(/^(pdf)$/)) icon = 'file-sign';
-		else if (ext.match(/^(zip|tar|gz|xz)$/)) icon = 'file-cabinet';
+		else if (ext.match(/^(zip|tar|gz|xz|7z|rar|tgz|bz2|zst)$/)) icon = 'file-cabinet';
 		
 		html += '<span class="nowrap" title="' + encode_attrib_entities(filename) + '">';
 		icon = '<i class="mdi mdi-' + icon + '"></i>';
