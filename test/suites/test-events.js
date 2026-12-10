@@ -100,6 +100,19 @@ function createMagicAPIFixture(type = 'event') {
 	};
 }
 
+function createBackfillToolset() {
+	return {
+		id: 'mode', type: 'toolset', title: 'Mode', value: 'standard',
+		data: { tools: [
+			{ id: 'standard', title: 'Standard', fields: [] },
+			{ id: 'backfill', title: 'Backfill', fields: [
+				{ id: 'startdate', type: 'text', variant: 'date', title: 'Start Date', value: '' },
+				{ id: 'enddate', type: 'text', variant: 'date', title: 'End Date', value: '' }
+			] }
+		] }
+	};
+}
+
 // helper: exercise authenticated parameter handling without saving real events
 // or starting jobs. Keep the real validators, access checks and parameter locks.
 function createParamAPIFixture(type = 'event', admin = false) {
@@ -129,7 +142,12 @@ function createParamAPIFixture(type = 'event', admin = false) {
 	api.api = { logError: function() {} };
 	api.config = {
 		get: function() { return 'test-secret'; },
-		getPath: function(path) { return (path == 'ui.control_type_labels.text') ? 'Text' : []; }
+		getPath: function(path) {
+			if (path == 'ui.control_type_labels.text') return 'Text';
+			if (path == 'ui.control_type_labels.toolset') return 'Toolset';
+			if (path == 'ui.text_field_variants') return [{ id: 'date' }];
+			return [];
+		}
 	};
 	api.stringValue = Util.prototype.stringValue;
 	api.loadSession = function(args, callback) { callback(null, { username: user.username }, user); };
@@ -808,6 +826,60 @@ exports.tests = [
 		}
 	},
 	
+	async function test_api_preserves_declared_toolset_subfields(test) {
+		var fixture = createParamAPIFixture();
+		var dates = { startdate: '2026-12-01', enddate: '2026-12-09' };
+		var plugin = fixture.api.plugins[0];
+		plugin.params.push(createBackfillToolset());
+		
+		// Persist flattened plugin params when creating and editing an event.
+		var response = fixture.invoke('create_event', {
+			...fixture.event, id: 'backfill_event', params: { mode: 'backfill', ...dates, script: 'trusted script', undeclared: 'discard' }
+		});
+		assert.equal(response.code, 0, response.description);
+		assert.deepEqual(fixture.writes[0].params, { mode: 'backfill', ...dates, script: 'default script' });
+		
+		response = fixture.invoke('update_event', {
+			id: fixture.event.id, params: { mode: 'backfill', ...dates, script: 'trusted script', undeclared: 'discard' }
+		});
+		assert.equal(response.code, 0, response.description);
+		assert.deepEqual(fixture.writes[1].params, { mode: 'backfill', ...dates, script: 'trusted script' });
+		
+		// A manual run can override just the dates and use the saved selection.
+		assert.equal(fixture.invoke('run_event', {
+			id: fixture.event.id, params: { ...dates, startdate: '2026-12-02', undeclared: 'discard' }
+		}).code, 0);
+		var job = fixture.jobs[0];
+		assert.equal(job.params.mode, 'backfill');
+		assert.equal(job.params.startdate, '2026-12-02');
+		assert.equal(job.params.enddate, dates.enddate);
+		assert.ok(!Object.hasOwn(job.params, 'undeclared'));
+		
+		// Resume can update a declared date without resending the selector.
+		Object.assign(job, { id: 'param_job', suspended: true, actions: [{ type: 'suspend', active: true, date: Tools.timeNow(true) }] });
+		fixture.api.activeJobs = { [job.id]: job };
+		fixture.api.jobDetails = { [job.id]: {} };
+		assert.equal(fixture.invoke('resume_job', {
+			id: job.id, params: { enddate: '2026-12-10', undeclared: 'discard' }
+		}).code, 0);
+		assert.equal(job.params.enddate, '2026-12-10');
+		assert.ok(!Object.hasOwn(job.params, 'undeclared'));
+	},
+	
+	async function test_api_run_event_accepts_event_toolset_subfields(test) {
+		// Match the manual run form, which sends both dates alongside the selector.
+		var fixture = createParamAPIFixture();
+		fixture.event.fields.push(createBackfillToolset());
+		var params = { mode: 'backfill', startdate: '2026-12-01', enddate: '2026-12-09' };
+		var response = fixture.invoke('run_event', { id: fixture.event.id, params: { ...params, undeclared: 'discard' } });
+		assert.equal(response.code, 0, response.description);
+		var job = fixture.jobs[0];
+		assert.equal(job.params.mode, params.mode);
+		assert.equal(job.params.startdate, params.startdate);
+		assert.equal(job.params.enddate, params.enddate);
+		assert.ok(!Object.hasOwn(job.params, 'undeclared'));
+	},
+	
 	async function test_api_resume_job_filters_undeclared_params(test) {
 		// A resume may change declared values, but cannot introduce new process
 		// environment names or replace trusted saved-only parameters.
@@ -1276,6 +1348,18 @@ exports.tests = [
 		assert.equal(fixture.jobs[0].params.caller, 'default caller', 'missing Event field uses its default');
 		assert.equal(fixture.jobs[0].params.count, '1', 'missing required field uses its default');
 		assert.equal(fixture.jobs[0].input, null, 'missing input remains null');
+	},
+	
+	async function test_api_magic_preserves_declared_toolset_subfields(test) {
+		var fixture = createMagicAPIFixture('workflow');
+		fixture.event.fields.push(createBackfillToolset());
+		var params = { mode: 'backfill', startdate: '2026-12-01', enddate: '2026-12-09', undeclared: 'discard' };
+		assert.equal(fixture.invoke(params).code, 0);
+		var job = fixture.jobs[0];
+		assert.equal(job.params.mode, params.mode);
+		assert.equal(job.params.startdate, params.startdate);
+		assert.equal(job.params.enddate, params.enddate);
+		assert.ok(!Object.hasOwn(job.params, 'undeclared'));
 	},
 	
 	async function test_api_magic_preserves_parameter_validation(test) {
