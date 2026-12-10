@@ -1,5 +1,17 @@
 # xyOps Changelog
 
+## Version v1.1.22
+
+> December 10, 2026
+
+- [`b7e78c4e`](https://github.com/pixlcore/xyops/commit/b7e78c4e6e9291105a726964b6f4bc99d5e19628): Version 1.1.22
+- [`0360a6c1`](https://github.com/pixlcore/xyops/commit/0360a6c18b876312a19b8e559c36b2cfe763904f): Dep: Override css-what (sub-dep of juice) to v8.1.0, to fix upstream vulns
+- [`02dee19f`](https://github.com/pixlcore/xyops/commit/02dee19fb4b70f57543d5b9969e594c63b969cb8): Feature: Add inline editing for bucket text files
+- [`7c65b4a0`](https://github.com/pixlcore/xyops/commit/7c65b4a05b7f3b214c85ab0dbfb352ced47ba998): Fix: Cosmetic: Add icons for more common file extensions
+- [`08b41c6e`](https://github.com/pixlcore/xyops/commit/08b41c6eef933fb7e542d0fcc176a5a73c013ad7): Fix: Restore declared toolset subfields in job parameters
+- [`66936d84`](https://github.com/pixlcore/xyops/commit/66936d84ee7eb1512d795b08ba92ff5183262eb5): Fix: Force SVG files to download so they cannot be viewed inline.
+- [`a2626909`](https://github.com/pixlcore/xyops/commit/a262690992b735f016838ee6221ab65527030c53): Fix: Typo fix in docs and UI configuration.
+
 ## Version v1.1.21
 
 > December 5, 2026
