@@ -2367,7 +2367,10 @@ div.box.toggle.expanded > div.box_title > div {
 	border: 1px solid var(--theme-color-half);
 }
 #fe_dialog_editor .CodeMirror.CodeMirror-focused {
-	border: 1px solid transparent;
+	border-color: var(--border-color);
+}
+body.dark #fe_dialog_editor .CodeMirror.CodeMirror-focused {
+	border-color: transparent;
 }
 
 .CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { 

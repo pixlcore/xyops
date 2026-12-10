@@ -500,6 +500,7 @@ Page.Buckets = class Buckets extends Page.PageUtils {
 			var url = '/' + file.path;
 			
 			var actions = [];
+			if (app.hasPrivilege('edit_buckets') && self.isEditableFile(file.filename)) actions.push( `<button class="link" onClick="$P().doEditBucketFile(${idx})"><b>Edit</b></button>` );
 			// actions.push( '<a href="' + url + '?download=' + encodeURIComponent(file.filename) + '"><b>Download</b></a>' );
 			actions.push( '<button class="link danger" onClick="$P().deleteBucketFile('+idx+')"><b>Delete</b></button>' );
 			
@@ -522,6 +523,161 @@ Page.Buckets = class Buckets extends Page.PageUtils {
 		} ); // getCompactGrid
 		
 		return html;
+	}
+	
+	isEditableFile(filename) {
+		// Uploads replace by normalized filename. Only offer editing for names that
+		// survive multipart parsing and the server's cleanFilename unchanged.
+		if ((typeof filename != 'string') || /[^\w\-+., ()\[\]{}'"!&^%$#@*?~]/.test(filename) || filename.includes('%22')) return false;
+		
+		// Use the extension as a hint, then validate the downloaded bytes before editing.
+		return /\.(txt|log|md|rtf|xml|dtd|json|jsonl|ndjson|yml|yaml|toml|ini|conf|cfg|cnf|env|sql|js|mjs|cjs|jsx|ts|tsx|py|pl|rb|go|rs|php|html|htm|css|c|h|cpp|hpp|sh|bash|zsh|ps1|bat|cmd|csv|tsv)$/i.test(filename);
+	}
+	
+	async doEditBucketFile(idx) {
+		// Load the original contents into the editor, then save by replacing the file.
+		var bucket = this.bucket;
+		var file = this.bucketFiles?.[idx];
+		
+		if (!bucket?.id || !file || !app.hasPrivilege('edit_buckets') || !this.isEditableFile(file.filename)) return;
+		if (Dialog.active || CodeEditor.active) return;
+		
+		var url = '/' + file.path;
+		var isCurrentBucket = () => this.active && (this.args.sub == 'edit') && (this.bucket === bucket);
+		var max_size = 1024 * 1024 * 10;
+		var size_error = 'The file editor supports files up to ' + get_text_from_bytes(max_size) + '.';
+		var binary_chars = /[\x00-\x08\x0b\x0e-\x1f\x7f]/;
+		
+		app.clearError();
+		if (file.size > max_size) return app.doError(size_error);
+		
+		Dialog.showProgress( 1.0, "Fetching file..." );
+		var text;
+		try {
+			var response = await window.fetch(url, {
+				cache: 'no-store',
+				signal: AbortSignal.timeout(config.api_timeout_ms || 10000)
+			});
+			if (!response.ok) throw new Error('HTTP ' + response.status);
+			if (Number(response.headers.get('Content-Length')) > max_size) {
+				await response.body.cancel();
+				throw new Error(size_error);
+			}
+			text = await this.readBucketFileText(response.body, max_size, size_error);
+			if (binary_chars.test(text)) throw new Error('The file contains binary control characters.');
+		}
+		catch (err) {
+			if (isCurrentBucket()) app.doError('Unable to edit file: ' + encode_entities(err.message));
+			return;
+		}
+		finally {
+			Dialog.hideProgress();
+		}
+		if (!isCurrentBucket()) return;
+		
+		// CodeMirror uses LF internally. Restore the original BOM and line ending on save.
+		var bom = text.startsWith('\ufeff') ? '\ufeff' : '';
+		if (bom) text = text.slice(1);
+		var newline = text.match(/\r\n|\r|\n/)?.[0] || '\n';
+		var original = text.replace(/\r\n?/g, '\n');
+		// Always supply a format so the editor skips content detection for bucket files.
+		var ext = file.filename.slice(file.filename.lastIndexOf('.') + 1);
+		var mode = CodeMirror.findModeByExtension(ext);
+		var format = mode && CodeMirror.modes[mode.mode] ? mode.mime : 'text/plain';
+		var saving = false;
+		
+		this.editCodeAuto({
+			title: 'Edit File: ' + encode_entities(file.filename),
+			code: original,
+			format,
+			button: ['floppy', 'Save Changes'],
+			no_hide: true,
+			
+			callback: async (value) => {
+				if (saving || !isCurrentBucket()) return;
+				if (!value.length) return app.doError('Empty files are not supported.');
+				if (binary_chars.test(value)) return app.doError('The file contains binary control characters.');
+				if (value == original) return CodeEditor.hide();
+				
+				var blob = new Blob([bom + value.replace(/\n/g, newline)], { type: 'text/plain;charset=utf-8' });
+				if (blob.size > max_size) return app.doError(size_error);
+				if (blob.size > config.bucket_upload_settings.max_file_size) {
+					return app.doError('The file exceeds the maximum allowed bucket file size.');
+				}
+				
+				// Block edits and repeated saves while the upload is in progress.
+				saving = true;
+				Dialog.showProgress( 1.0, 'Saving file...' );
+				var result;
+				try {
+					result = await this.saveBucketFile(bucket.id, file.filename, blob);
+				}
+				catch (err) {
+					if (isCurrentBucket()) app.doError('Unable to save file: ' + encode_entities(err.message));
+					return;
+				}
+				finally {
+					Dialog.hideProgress();
+					saving = false;
+					if (!result && isCurrentBucket() && CodeEditor.active) this.editor.focus();
+				}
+				
+				if (!isCurrentBucket()) return;
+				CodeEditor.hide();
+				this.bucketFiles = result.files;
+				this.renderBucketFileEditor();
+				app.showMessage('success', 'The bucket file was saved successfully.');
+			}
+		}); // editCodeAuto
+	}
+	
+	async readBucketFileText(body, max_size, size_error) {
+		// Enforce the byte cap as we read, even if a proxy omits Content-Length.
+		// Keep the BOM for the caller and reject malformed UTF-8 instead of replacing it.
+		var reader = body.getReader();
+		var decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+		var text = '';
+		var size = 0;
+		try {
+			do {
+				var { done, value } = await reader.read();
+				if (value) size += value.byteLength;
+				if (size > max_size) throw new Error(size_error);
+				try { text += decoder.decode(value, { stream: !done }); }
+				catch (err) { throw new Error('The file is not valid UTF-8 text.'); }
+			} while (!done);
+		}
+		catch (err) {
+			await reader.cancel().catch(() => {});
+			throw err;
+		}
+		finally {
+			reader.releaseLock();
+		}
+		
+		return text;
+	}
+	
+	async saveBucketFile(id, filename, blob) {
+		// The browser sets the multipart boundary and sends the same-origin session cookie.
+		var form = new FormData();
+		form.append('id', id);
+		form.append('file1', blob, filename);
+		
+		var headers = {};
+		if (app.csrf_token) headers['X-CSRF-Token'] = app.csrf_token;
+		var response = await window.fetch(app.base_api_url + '/app/upload_bucket_files', {
+			method: 'POST',
+			headers,
+			body: form,
+			signal: AbortSignal.timeout(300000)
+		});
+		var result = await response.json().catch(() => null);
+		if (!response.ok) throw new Error(result?.description || 'HTTP ' + response.status);
+		if (result?.code !== 0 || !Array.isArray(result.files)) {
+			throw new Error(result?.description || 'Unexpected upload response.');
+		}
+		return result;
 	}
 	
 	setupUploader() {
