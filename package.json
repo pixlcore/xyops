@@ -36,7 +36,8 @@
 	"overrides": {
 		"lodash": "4.18.1",
 		"nanoid": "3.3.18",
-		"basic-ftp": "6.2.6"
+		"basic-ftp": "6.2.6",
+		"css-what": "8.1.0"
 	},
 	"dependencies": {
 		"@mdi/font": "7.4.47",
