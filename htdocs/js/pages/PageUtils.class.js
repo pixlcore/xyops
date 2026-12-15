@@ -4392,7 +4392,7 @@ Page.PageUtils = class PageUtils extends Page.Base {
 			case 'suspend':
 				title = "Suspend Job";
 				label = "";
-				if ((action.users && action.users.length) || action.email.length) label = "Send Email";
+				if ((action.users && action.users.length) || action.email?.length) label = "Send Email";
 				if (action.web_hook) label += (label.length ? ', ' : '') + "Web Hook";
 				icon = 'motion-pause-outline';
 			break;
