@@ -124,6 +124,38 @@ exports.tests = [
 		test.done();
 	},
 	
+	function test_authenticated_satellite_commands_keep_server_scope(test) {
+		var received = [];
+		var conductor = Object.assign(new Communication(), {
+			activeJobs: {
+				job_a: { id: 'job_a', server: 'server_a', state: 'active' },
+				job_b: { id: 'job_b', server: 'server_b', state: 'active' }
+			},
+			logComm() {},
+			updateJobData(data, opts) { received.push({ cmd: 'jobs', data, opts }); },
+			appendJobLog(job, text) { received.push({ cmd: 'job_log', id: job.id, text }); },
+			appendMetaLog(job, text) { received.push({ cmd: 'job_meta', id: job.id, text }); }
+		});
+		var socket = { id: 'test_socket', auth: true, type: 'server', server: { id: 'server_a' } };
+		
+		// Socket authentication identifies the sender; the update handler still
+		// needs that identity to check each job in the payload.
+		var data = { job_a: { id: 'job_a' } };
+		conductor.handleSocketMessage(socket, { cmd: 'jobs', data });
+		assert.deepEqual(received[0], { cmd: 'jobs', data, opts: { server: 'server_a' } });
+		
+		// Logs and metadata are direct socket commands, so check them here too.
+		for (var cmd of ['job_log', 'job_meta']) {
+			conductor.handleSocketMessage(socket, { cmd, data: { id: 'job_b', text: 'foreign' } });
+			conductor.handleSocketMessage(socket, { cmd, data: { id: 'job_a', text: 'own' } });
+		}
+		assert.deepEqual(received.slice(1), [
+			{ cmd: 'job_log', id: 'job_a', text: 'own' },
+			{ cmd: 'job_meta', id: 'job_a', text: 'own' }
+		]);
+		test.done();
+	},
+	
 	async function test_peer_socket_malformed_frames_over_network(test) {
 		// Use the real peer wrapper and its normal listeners against a local peer.
 		// Port zero delays the client connection until the test server is listening.

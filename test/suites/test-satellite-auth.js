@@ -36,12 +36,13 @@ function createSocket() {
 	};
 }
 
-async function callJobAPI(method, params, use_api_key) {
+async function callJobAPI(method, params, use_api_key, handler_overrides) {
 	// Stub the session lookup so the test explicitly selects token or API key auth.
 	var handler = {
 		requirePost: API.prototype.requirePost,
 		config: { get: function() { return secret_key; } },
 		servers: { [server_id]: {} },
+		activeJobs: {},
 		requireMaster: function() { return true; },
 		validateFiles: function() { return true; },
 		requireParams: API.prototype.requireParams,
@@ -65,6 +66,7 @@ async function callJobAPI(method, params, use_api_key) {
 			}
 		}
 	};
+	if (handler_overrides) Object.assign(handler, handler_overrides);
 	var args = {
 		request: { method: 'POST' },
 		params: { id: job_id, job: { complete: true }, ...params },
@@ -136,5 +138,40 @@ exports.tests = [
 			var data = await callJobAPI(method, { auth: 'privileged-api_key' }, true);
 			assert.equal(data.code, 0, 'API key authentication preserved');
 		}
+	},
+	
+	async function test_finish_job_binds_authenticated_job_and_server(test) {
+		var runner_token = Tools.digestHex(job_id + auth_token, 'sha256');
+		var captured = null;
+		var overrides = {
+			activeJobs: { [job_id]: { id: job_id, server: server_id } },
+			updateJobData: function(data, opts) { captured = { data, opts }; }
+		};
+		
+		// Both token types and privileged API keys must reject a different inner ID.
+		for (var [token, api_key] of [[runner_token, false], [auth_token, false], ['privileged-api_key', true]]) {
+			captured = null;
+			var result = await callJobAPI(Jobs.prototype.api_finish_job,
+				{ server: server_id, auth: token, job: { id: 'other_job', state: 'complete' } }, api_key, overrides);
+			assert.equal(result.code, 'auth');
+			assert.equal(captured, null, 'mismatched ID never reaches the job updater');
+		}
+		
+		// A valid server token cannot use another server's active job ID.
+		captured = null;
+		var result = await callJobAPI(Jobs.prototype.api_finish_job,
+			{ server: server_id, auth: auth_token, job: { id: job_id } }, false, {
+				...overrides, activeJobs: { [job_id]: { id: job_id, server: 'other_server' } }
+			});
+		assert.equal(result.code, 'auth');
+		assert.equal(captured, null);
+		
+		// Older runners omit job.id. The API fills it in and carries the verified
+		// server into the lower-level active and archived job checks.
+		result = await callJobAPI(Jobs.prototype.api_finish_job,
+			{ server: server_id, auth: runner_token, job: { state: 'complete', description: 'done' } }, false, overrides);
+		assert.equal(result.code, 0);
+		assert.equal(captured.data[job_id].id, job_id);
+		assert.deepEqual(captured.opts, { server: server_id, allowed_job_id: job_id });
 	}
 ];

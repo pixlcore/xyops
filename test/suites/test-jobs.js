@@ -364,6 +364,75 @@ exports.tests = [
 		assert.deepEqual(jobs.jobDetails.protected.magic, magic, 'original metadata remains intact');
 	},
 	
+	async function test_satellite_updates_stay_on_their_job_and_server(test) {
+		var actions = [];
+		var finished = [];
+		var jobs = Object.assign(new Jobs(), {
+			activeJobs: {
+				job_a: { id: 'job_a', server: 'server_a', state: 'active', actions: [] },
+				job_b: { id: 'job_b', server: 'server_b', state: 'active', actions: [] }
+			},
+			jobDetails: { job_a: {}, job_b: {} },
+			config: { get() { return ''; } },
+			logJob() {},
+			runJobAction(job, action) { actions.push({ job: job.id, action }); },
+			finishJob(job) { finished.push(job.id); }
+		});
+		var instant = { enabled: true, condition: 'instant', type: 'run_event', event_id: 'target' };
+		
+		// A forged map key must not redirect a scoped runner update to job_b.
+		jobs.updateJobData({ job_a: { id: 'job_b', description: 'hijacked', push: { actions: [instant] } } },
+			{ server: 'server_a', allowed_job_id: 'job_a' });
+		assert.equal(jobs.activeJobs.job_b.description, undefined);
+		assert.equal(actions.length, 0, 'forged update did not run an instant action');
+		
+		// A server token or authenticated socket cannot update a different server.
+		jobs.updateJobData({ job_b: { id: 'job_b', state: 'complete', description: 'hijacked', push: { actions: [instant] } } },
+			{ server: 'server_a' });
+		assert.equal(jobs.activeJobs.job_b.description, undefined);
+		assert.equal(actions.length, 0);
+		assert.deepEqual(finished, [], 'foreign job was not completed');
+		
+		// Same-server completion still works, but may not change job ownership.
+		jobs.updateJobData({ job_a: { id: 'job_a', server: 'server_b', state: 'complete', description: 'done' } },
+			{ server: 'server_a', allowed_job_id: 'job_a' });
+		assert.equal(jobs.activeJobs.job_a.description, 'done');
+		assert.equal(jobs.activeJobs.job_a.server, 'server_a');
+		assert.deepEqual(finished, ['job_a']);
+	},
+	
+	async function test_satellite_late_updates_check_archived_server(test) {
+		var archived = { id: 'old_job', server: 'server_b', code: 0, description: 'original', activity: [] };
+		var jobs = Object.assign(new Jobs(), {
+			activeJobs: {}, jobDetails: {}, hostID: 'test',
+			logJob() {}, debugLevel() { return false; },
+			doPageRestrictedBroadcast() {},
+			unbase: {
+				update(index, id, handler, callback) {
+					assert.equal(index, 'jobs');
+					assert.equal(id, archived.id);
+					var updates = handler(archived);
+					if (updates === false) return callback('ABORT');
+					Object.assign(archived, updates);
+					callback(null, archived);
+				}
+			}
+		});
+		
+		// The check runs inside the archived-record update lock.
+		jobs.updateJobData({ old_job: { id: 'old_job', state: 'complete', code: 88, description: 'hijacked' } },
+			{ server: 'server_a' });
+		assert.equal(archived.code, 0);
+		assert.equal(archived.description, 'original');
+		assert.equal(archived.activity.length, 0);
+		
+		jobs.updateJobData({ old_job: { id: 'old_job', state: 'complete', code: 1,
+			description: 'late result', server: 'server_a' } }, { server: 'server_b' });
+		assert.equal(archived.code, 1);
+		assert.equal(archived.description, 'late result');
+		assert.equal(archived.server, 'server_b');
+	},
+	
 	async function test_job_retry_skips_aggregate_stats(test) {
 		// Intermediate attempts must not inflate averages for the final outcome.
 		var totals = {};
