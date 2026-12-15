@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { Readable } = require('node:stream');
 const API = require('../../lib/api.js');
 
 exports.tests = [
@@ -131,6 +132,88 @@ exports.tests = [
 		assert.ok( data && data.length > 0, "received file data" );
 		// PNG signature: 89 50 4E 47 0D 0A 1A 0A
 		assert.ok( data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4E && data[3] === 0x47, "PNG signature present" );
+		assert.equal( resp.headers['content-disposition'], undefined, 'PNG stays inline' );
+		assert.equal( resp.headers['x-content-type-options'], 'nosniff' );
+		assert.equal( resp.headers['content-security-policy'], "default-src 'none'; sandbox" );
+	},
+	
+	async function test_api_file_active_types_download(test) {
+		// Store realistic uploaded payloads and verify the actual HTTP headers for
+		// full, HEAD, and partial responses.  All three paths must agree.
+		var payload = Buffer.from('<script>window.file_xss = true</script>');
+		var base = new URL(this.uploaded_file_url).origin;
+		for (var ext of [ 'xhtml', 'xht', 'xml', 'svg', 'html', 'js' ]) {
+			var key = 'files/user/security-test/payload.' + ext;
+			await new Promise((resolve, reject) => {
+				this.storage.putStream(key, Readable.from([ payload ]), err => err ? reject(err) : resolve());
+			});
+			
+			var url = base + '/' + key;
+			var requests = [
+				await this.request.get(url),
+				await this.request.head(url),
+				await this.request.get(url, { headers: { Range: 'bytes=0-3' } })
+			];
+			for (var result of requests) {
+				assert.match(result.resp.headers['content-disposition'], /^attachment; filename="payload\./, ext + ' downloads');
+				assert.equal(result.resp.headers['x-content-type-options'], 'nosniff', ext + ' cannot be sniffed');
+				assert.equal(result.resp.headers['content-security-policy'], "default-src 'none'; sandbox", ext + ' is sandboxed');
+			}
+			assert.equal(requests[0].resp.statusCode, 200);
+			assert.equal(requests[1].resp.statusCode, 200);
+			assert.equal(requests[2].resp.statusCode, 206);
+			
+			if (ext == 'xhtml') {
+				// The URI header rule must cover both API forms as well as /files/.
+				var path = key.slice('files/'.length);
+				for (var api_url of [
+					this.api_url + '/app/file/v1?path=' + encodeURIComponent(path),
+					this.api_url + '/app/file/' + path
+				]) {
+					var api_result = await this.request.get(api_url);
+					assert.equal(api_result.resp.statusCode, 200);
+					assert.match(api_result.resp.headers['content-disposition'], /^attachment; filename="payload\.xhtml"/);
+					assert.equal(api_result.resp.headers['x-content-type-options'], 'nosniff');
+					assert.equal(api_result.resp.headers['content-security-policy'], "default-src 'none'; sandbox");
+				}
+			}
+		}
+	},
+	
+	async function test_api_file_preview_media_stays_inline(test) {
+		// Verify the newer image formats and the media containers used by the
+		// job preview receive their expected types without forced downloads.
+		var base = new URL(this.uploaded_file_url).origin;
+		var types = {
+			avif: 'image/avif',
+			jxl: 'image/jxl',
+			heic: 'image/heic',
+			heif: 'image/heif',
+			heics: 'image/heic-sequence',
+			heifs: 'image/heif-sequence',
+			mp4: 'video/mp4',
+			webm: 'video/webm',
+			m4v: 'video/x-m4v',
+			mov: 'video/quicktime',
+			mp3: 'audio/mpeg',
+			wav: 'audio/wav',
+			ogg: 'audio/ogg',
+			m4a: 'audio/mp4'
+		};
+		
+		for (var [ext, content_type] of Object.entries(types)) {
+			var key = 'files/user/security-test/preview.' + ext;
+			await new Promise((resolve, reject) => {
+				this.storage.putStream(key, Readable.from([ Buffer.from('test media') ]), err => err ? reject(err) : resolve());
+			});
+			
+			var { resp } = await this.request.get(base + '/' + key);
+			assert.equal(resp.statusCode, 200);
+			assert.equal(resp.headers['content-type'], content_type, ext + ' has the expected media type');
+			assert.equal(resp.headers['content-disposition'], undefined, ext + ' stays inline');
+			assert.equal(resp.headers['x-content-type-options'], 'nosniff');
+			assert.equal(resp.headers['content-security-policy'], "default-src 'none'; sandbox");
+		}
 	},
 
 	async function test_api_file_view_via_api(test) {
@@ -163,6 +246,14 @@ exports.tests = [
 		assert.equal( quoted.resp.headers['content-disposition'], 'attachment; filename="image \\"copy\\".png"' );
 		let unicode = await this.request.get(url + '?download=' + encodeURIComponent('画像.png'));
 		assert.match( unicode.resp.headers['content-disposition'], /filename\*=UTF-8''%E7%94%BB%E5%83%8F\.png$/ );
+		
+		// Explicit download names work on HEAD and Range as well as full GET.
+		for (var result of [
+			await this.request.head(url + '?download=picture.png'),
+			await this.request.get(url + '?download=picture.png', { headers: { Range: 'bytes=0-3' } })
+		]) {
+			assert.equal(result.resp.headers['content-disposition'], 'attachment; filename="picture.png"');
+		}
 	},
 	
 	async function test_api_file_head_and_range(test) {
@@ -182,6 +273,29 @@ exports.tests = [
 		for (const range of ['bytes=-', 'bytes=5-4', 'bytes=0-9007199254740992']) {
 			let { resp } = await this.request.get(this.uploaded_file_url, { headers: { Range: range } });
 			assert.equal( resp.statusCode, 416, 'rejected invalid range' );
+		}
+	},
+	
+	async function test_api_file_not_modified_headers(test) {
+		// A 304 reuses the cached file body but still needs the ETag and cache
+		// policy that would have accompanied a fresh 200 response.
+		var url = this.uploaded_file_url;
+		var first = await this.request.get(url);
+		var etag = first.resp.headers.etag;
+		var cache_control = first.resp.headers['cache-control'];
+		assert.ok(etag, 'initial response has an ETag');
+		assert.equal(cache_control, 'public, max-age=0');
+		
+		for (var options of [
+			{ method: 'GET', headers: { 'If-None-Match': etag } },
+			{ method: 'HEAD', headers: { 'If-None-Match': etag } },
+			{ method: 'GET', headers: { 'If-None-Match': etag, Range: 'bytes=0-3' } }
+		]) {
+			var { resp, data } = await this.request.request(url, options);
+			assert.equal(resp.statusCode, 304, options.method + ' returns Not Modified');
+			assert.equal(resp.headers.etag, etag, '304 includes the ETag');
+			assert.equal(resp.headers['cache-control'], cache_control, '304 includes the cache policy');
+			assert.equal(data.length, 0, '304 has no body');
 		}
 	}
 
