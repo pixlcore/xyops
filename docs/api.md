@@ -2535,9 +2535,13 @@ Parameters:
 | Property Name | Type | Description |
 |---------------|------|-------------|
 | `id` | String | **(Required)** The active [Job.id](data.md#job-id) to update. |
-| (Other) | Various | Optional [Job](data.md#job) properties to update. |
+| (Other) | Various | Editable job settings, including `title`, `plugin`, `params`, `targets`, `tags`, `actions`, `limits`, `input` and `workflowData`. See the permitted fields below. |
 
 The Job `type` and `category` cannot be changed.  Process launch properties such as `command`, `script`, `uid`, `gid`, `cwd`, `env`, `kill` and `runner` are ignored.  Target changes and workflow node changes are checked against the caller's privileges.  Locked Plugin parameters cannot be changed by non-administrator accounts.
+
+The permitted top-level fields are `id`, `title`, `enabled`, `icon`, `notes`, `plugin`, `params`, `fields`, `tags`, `targets`, `server`, `expression`, `algo`, `actions`, `limits`, `triggers`, `workflow`, `opts`, `bubble`, `label`, `priority`, `tickets`, `invisible`, `ephemeral`, `test`, `test_actions`, `test_limits`, `test_conditions`, `input`, `workflowData` and `now`.  Job identity, origin, output and engine fields cannot be updated through this API.
+
+For an active workflow, the `workflow` object may update `nodes`, `connections` and `start`.  Workflow job history, state and parent references are maintained by the engine and cannot be updated through this API.  Standard jobs cannot accept a `workflow` update.
 
 Here is a simple request that updates the title and targets of a queued job before it is dispatched:
 

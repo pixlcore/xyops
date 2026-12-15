@@ -85,6 +85,19 @@ function getWorkflowResult(codes, opts = ['preserve_sev'], extra = {}) {
 }
 
 exports.tests = [
+	async function test_ordinary_job_cannot_complete_foreign_workflow(test) {
+		// A queued job created outside the workflow may carry a stale forged
+		// parent pointer from before the API input restriction was applied.
+		const parent = { id: 'foreign_workflow', workflow: { nodes: [], jobs: {}, state: {} } };
+		const engine = new Workflows();
+		engine.activeJobs = { [parent.id]: parent };
+		engine.abortJob = function() { throw new Error('Foreign workflow was aborted'); };
+		engine.finishWorkflowJob({
+			id: 'own_job', source: 'user', code: 0,
+			workflow: { job: parent.id, node: 'no_such_node' }
+		});
+		assert.deepEqual(parent.workflow, { nodes: [], jobs: {}, state: {} });
+	},
 	
 	async function test_workflow_preserve_severity_results(test) {
 		// Cover the reported Multiplex cases, each severity boundary, arbitrary

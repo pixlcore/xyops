@@ -1,7 +1,24 @@
 const assert = require('node:assert/strict');
 const Tools = require('pixl-tools');
+const SecretUtils = require('../../lib/secret.js');
 
 exports.tests = [
+	async function test_ordinary_job_does_not_inherit_forged_parent_secrets(test) {
+		// A queued ordinary job with a stale parent pointer keeps only its own
+		// event, category and plugin secrets.
+		const secrets = new SecretUtils();
+		secrets.activeJobs = { foreign: { event: 'foreign_event', category: 'foreign_category' } };
+		secrets.getSecretsForType = function(type, id) { return { [type + ':' + id]: true }; };
+		const job = {
+			source: 'user', event: 'own_event', category: 'own_category', plugin: 'own_plugin',
+			workflow: { job: 'foreign', node: 'slow' }
+		};
+		assert.deepEqual(secrets.getSecretsForJob(job), {
+			'events:own_event': true,
+			'categories:own_category': true,
+			'plugins:own_plugin': true
+		});
+	},
 
     async function test_api_get_secrets(test) {
         // list all secrets (metadata only)

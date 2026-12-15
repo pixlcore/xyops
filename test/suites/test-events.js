@@ -755,6 +755,36 @@ exports.tests = [
 		assert.deepEqual(fixture.jobs[0].workflow, definition, 'only workflow definition is copied');
 	},
 	
+	async function test_update_active_job_preserves_workflow_engine_fields(test) {
+		// Category-limited callers may edit their own workflow graph, but cannot
+		// replace job history or connect a queued ordinary job to another parent.
+		var standard = createActionAPIFixture();
+		var standard_job = standard.api.activeJobs[standard.event.id];
+		assert.equal(standard.invoke('update_active_job', {
+			id: standard_job.id, workflow: { job: 'foreign_workflow', node: 'slow' }
+		}).code, 'api');
+		assert.ok(!Object.hasOwn(standard_job, 'workflow'), 'ordinary job has no forged parent');
+		for (var field of ['event', 'source', 'data']) {
+			assert.equal(standard.invoke('update_active_job', {
+				id: standard_job.id, [field]: 'foreign_event'
+			}).code, 'api', field + ' is engine-owned');
+			assert.ok(!Object.hasOwn(standard_job, field), field + ' was not added to the job');
+		}
+		
+		var workflow = createActionAPIFixture('workflow');
+		var workflow_job = workflow.api.activeJobs[workflow.event.id];
+		workflow_job.workflow.state = { slow: { active: true } };
+		workflow_job.workflow.jobs = { slow: [] };
+		assert.equal(workflow.invoke('update_active_job', {
+			id: workflow_job.id, workflow: { jobs: { injected: [{ id: 'foreign_job' }] } }
+		}).code, 'api');
+		assert.deepEqual(workflow_job.workflow.jobs, { slow: [] }, 'workflow history is unchanged');
+		assert.equal(workflow.invoke('update_active_job', {
+			id: workflow_job.id, workflow: { nodes: [], connections: [] }
+		}).code, 0, 'graph edits still work');
+		assert.deepEqual(workflow_job.workflow.state, { slow: { active: true } }, 'engine state survives graph edit');
+	},
+	
 	async function test_api_run_event_preserves_unsaved_event_tests(test) {
 		// Match the UI: submit the full edited Event record with test controls,
 		// without saving it. Keep the existing category/type/field restrictions.

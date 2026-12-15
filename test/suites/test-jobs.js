@@ -136,6 +136,34 @@ function installRateTestEvent(xy) {
 }
 
 exports.tests = [
+	async function test_workflow_report_excludes_foreign_job_data(test) {
+		// Stored workflow job lists are not proof that a referenced child
+		// belongs to this parent workflow.
+		const api = new API();
+		const parent = {
+			id: 'own_workflow', completed: 1, elapsed: 1,
+			workflow: {
+				nodes: [{ id: 'slow', type: 'job', data: { plugin: 'testplug' } }],
+				jobs: { slow: [{ id: 'own_child' }, { id: 'foreign_child' }] }
+			}
+		};
+		const children = {
+			own_child: { id: 'own_child', elapsed: 1, workflow: { job: parent.id, node: 'slow' }, data: { own: true } },
+			foreign_child: { id: 'foreign_child', elapsed: 1, workflow: { job: 'foreign_workflow', node: 'slow' }, data: { foreign: true } }
+		};
+		api.config = { get(key) { return key == 'secret_key' ? 'test-secret' : ''; } };
+		api.storage = { concurrency: 1 };
+		api.events = api.plugins = [];
+		api.requireMaster = function() { return true; };
+		api.unbase = { get(index, id, callback) { callback(null, id == parent.id ? parent : children[id]); } };
+		const token = Tools.digestBase64('download' + parent.id + 'test-secret', 'sha256', 16);
+		const report = await new Promise(resolve => {
+			api.api_download_workflow_job_logs({ params: {}, query: { id: parent.id, t: token, inline: 1 } }, resolve);
+		});
+		assert.equal(report.code, 0);
+		assert.match(report.text, /own_child/);
+		assert.doesNotMatch(report.text, /foreign_child|"foreign": true/);
+	},
 
 	async function test_job_stats_ignore_test_action_filter(test) {
 		// Test condition choices control actions, but every completed job still counts.
