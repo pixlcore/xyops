@@ -127,6 +127,25 @@ Web hooks can use encrypted secrets via templating:
 See [Secrets](secrets.md) for model, assignment and auditing details.
 
 
+### HTTPS Certificates
+
+You can assign a secret to a saved web hook to configure its HTTPS connection. Add any of these variable names to the secret. Their values are passed to Node.js through the request library for that hook only, without placing them in the URL, headers, or body.
+
+| Secret variable | Value | Purpose |
+| --- | --- | --- |
+| `XY_TLS_CA` | One or more PEM CA certificates | Trust a private CA or self-signed server certificate. |
+| `XY_TLS_CERT` | PEM client certificate and any intermediate certificates | Present a client certificate when the server requests one. Use with `XY_TLS_KEY`. |
+| `XY_TLS_KEY` | Matching PEM private key | Prove the client's identity. Use with `XY_TLS_CERT`. |
+| `XY_TLS_PFX` | Base64-encoded PFX/PKCS#12 bundle | Alternative to `XY_TLS_CERT` and `XY_TLS_KEY` for a client certificate and key. |
+| `XY_TLS_PASSPHRASE` | Passphrase | Decrypt an encrypted private key or PFX bundle. |
+
+Store the PEM text itself in the secret value, including its `BEGIN` and `END` lines and line breaks. For `XY_TLS_CA`, you can concatenate multiple PEM certificates in one value. Store the Base64 text of the binary bundle in `XY_TLS_PFX`. These values are certificate contents, not filesystem paths.
+
+`XY_TLS_CA` lets a hook verify a server that uses a private CA while leaving certificate validation enabled. Node.js **replaces** its default trusted CA list when this option is set. If the same hook also calls public HTTPS destinations through redirects, include the necessary public CA certificates in the value, or turn off redirects. To add a CA to Node.js's default list for the whole xyOps process instead, set [`NODE_EXTRA_CA_CERTS`](https://nodejs.org/api/cli.html#node_extra_ca_certsfile) to a PEM file before starting the conductor. Setting that environment variable after startup has no effect.
+
+If the hook's "SSL Cert Bypass" option is enabled, server certificate validation remains disabled even when `XY_TLS_CA` is set. Turn the bypass off to verify the server against the supplied CA. If the hook presents a client certificate, consider turning off "Follow Redirects" so that the client identity is not also offered to a redirected HTTPS destination.
+
+
 ## Default Text Templates
 
 When a hook is used by an action, xyOps generates a context-aware `{{text}}` value from configurable templates ([hook_text_templates](config.md#hook_text_templates)). You can append your own text in the action's "Custom Text" field.
