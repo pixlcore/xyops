@@ -170,6 +170,8 @@ Create new web hooks for outgoing notifications and integrations.
 ### edit_web_hooks
 Edit existing web hooks and their request details.
 
+The standard default user privileges do not include `edit_web_hooks`. A full administrator must grant it directly or through a Role. Treat it as an admin-level privilege: a user with access can change a saved hook's destination or body, test the hook, and send its assigned secrets to a destination they control. This does not require permission to decrypt secrets directly.
+
 ### delete_web_hooks
 Delete web hooks from the system.
 

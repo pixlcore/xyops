@@ -5,6 +5,7 @@
 
 const assert = require('node:assert/strict');
 const jexl = require('jexl');
+const Util = require('../../lib/util.js');
 
 // Evaluate expressions using the helpers registered during server startup.
 // This exercises the public JEXL syntax as well as the helper implementations.
@@ -174,6 +175,33 @@ exports.tests = [
 		assert.equal(jexl.evalSync("match(123, '^12')"), true, 'match still coerces numbers to strings');
 		assert.equal(jexl.evalSync("match(value, '.*')", { value: null }), false, 'match rejects null');
 		assert.equal(jexl.evalSync("match(value, '.*')", {}), false, 'match rejects undefined');
+	},
+	
+	async function test_message_sub_can_limit_expansion_to_one_pass(test) {
+		const util = new Util();
+		const data = {
+			text: 'XY_NO_EXP {{ secrets.TOKEN }}',
+			job: { id: 'job1', params: { TARGET: '{{ secrets.TOKEN }}' } },
+			secrets: { TOKEN: 'SENTINEL' }
+		};
+		
+		// Existing callers can still expand a nested macro.  A marker inserted
+		// during the first pass stops the recursive path before the next pass.
+		assert.equal( util.messageSub('{{ first }}', { first: '{{ second }}', second: 'nested' }), 'nested' );
+		assert.equal( util.messageSub('{{text}}', data), '{{text}}' );
+		assert.equal( util.messageSub('XY_NO_EXP {{ secrets.TOKEN }}', data), 'XY_NO_EXP {{ secrets.TOKEN }}' );
+		
+		// A saved template may use secrets directly.  In one-pass mode, text and
+		// job data inserted by that template remain literal.
+		assert.equal( util.messageSub('Bearer {{ secrets.TOKEN }}', data, '', null, true), 'Bearer SENTINEL' );
+		assert.equal( util.messageSub('{{text}}', data, '', null, true), data.text );
+		assert.equal( util.messageSub('{{ job.params.TARGET }}', data, '', null, true), data.job.params.TARGET );
+		
+		// A marker hidden in a JEXL expression can disappear on evaluation.
+		// The early text call skips it, and the hook call must not evaluate it.
+		const action_text = "{{ true ? secrets.TOKEN : 'XY_NO_EXP' }}";
+		assert.equal( util.messageSub(action_text, { job: data.job }, 'N/A', null, true), action_text );
+		assert.equal( util.messageSub('{{text}}', { ...data, text: action_text }, '', null, true), action_text );
 	}
 	
 ];

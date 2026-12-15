@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const Tools = require('pixl-tools');
 const API = require('../../lib/api.js');
+const Actions = require('../../lib/action.js');
+const Util = require('../../lib/util.js');
 
 exports.tests = [
 	async function test_web_hook_apis_reject_malformed_fields(test) {
@@ -26,27 +28,119 @@ exports.tests = [
 	async function test_fire_job_web_hook_validates_plugin_params(test) {
 		const api = new API();
 		const job = { id: 'job1', server: 'worker1' };
+		const secret_key = 'WEB_HOOK_AUTH_TEST';
+		const server_token = Tools.digestHex( job.server + secret_key, 'sha256' );
+		const job_token = Tools.digestHex( job.id + server_token, 'sha256' );
+		const other_job_token = Tools.digestHex( 'other_job' + server_token, 'sha256' );
+		const other_server_token = Tools.digestHex( job.id + Tools.digestHex('worker2' + secret_key, 'sha256'), 'sha256' );
+		let actions_run = 0;
+		
 		api.master = true;
 		api.api = { logError() {} };
+		api.config = { get() { return secret_key; } };
 		api.activeJobs = { [job.id]: job };
 		api.servers = { worker1: {}, worker2: {} };
 		api.web_hooks = [{ id: 'hook1' }];
 		api.runJobAction = function(activeJob, action, callback) {
 			assert.equal( activeJob, job );
+			actions_run++;
 			action.code = 0;
 			callback();
 		};
 		
-		const params = { job: job.id, server: job.server, web_hook: 'hook1', text: '' };
+		const params = { job: job.id, server: job.server, web_hook: 'hook1', auth: job_token, text: '' };
+		// Check both malformed input and tokens scoped to a different job or server.
 		for (const [changes, code] of [
 			[{ job: [job.id] }, 'api'],
+			[{ job: 'other_job', auth: other_job_token }, 'api'],
 			[{ server: 'worker2' }, 'api'],
+			[{ server: 'worker2', auth: other_server_token }, 'api'],
+			[{ web_hook: 'missing_hook' }, 'api'],
+			[{ auth: undefined }, 'api'],
+			[{ auth: server_token }, 'api'],
+			[{ auth: other_job_token }, 'api'],
 			[{ text: {} }, 'api'],
 			[{}, 0]
 		]) {
 			let result;
 			api.api_fire_job_web_hook({ params: { ...params, ...changes }, request: { method: 'POST' } }, data => { result = data; });
 			assert.equal( result.code, code );
+		}
+		assert.equal( actions_run, 1, 'only the authorized request fires the hook' );
+	},
+	
+	async function test_job_web_hook_only_expands_saved_template_macros(test) {
+		const util = new Util();
+		const action_text = "{{ true ? secrets.TOKEN : 'XY_NO_EXP' }}";
+		const hook = {
+			id: 'hook1', enabled: true, method: 'POST',
+			url: 'https://example.invalid/hook', headers: [],
+			body: '{{text}}|{{job.params.TARGET}}|{{secrets.TOKEN}}',
+			timeout: 5, retries: 0, follow: false
+		};
+		const action = { web_hook: hook.id, condition: 'continue', text: action_text };
+		let sent_body = '';
+		
+		// Run the job action and hook renderer with a local HTTP stub.  A saved
+		// secret expression should work, while expressions inserted by the job
+		// remain literal in the outgoing request.
+		const context = {
+			web_hooks: [hook],
+			getJobHookData() { return { text: 'Base', job: { params: { TARGET: '{{ secrets.TOKEN }}' } } }; },
+			appendMetaLog() {},
+			logAction() {},
+			updateDailyCustomStat() {},
+			messageSub: util.messageSub.bind(util),
+			getSecretsForType() { return { TOKEN: 'SENTINEL' }; },
+			config: { get() { return {}; } },
+			fireWebHook: Actions.prototype.fireWebHook,
+			request: {
+				request(url, opts, callback) {
+					sent_body = opts.data.toString();
+					callback(null, { statusCode: 200, statusMessage: 'OK', rawHeaders: [] }, Buffer.alloc(0), null);
+				}
+			}
+		};
+		
+		Actions.prototype.runJobAction_web_hook.call(context, { id: 'job1' }, action, function() {});
+		assert.equal( action.code, 0 );
+		assert.equal( sent_body, 'Base ' + action_text + '|{{ secrets.TOKEN }}|SENTINEL' );
+	},
+	
+	async function test_web_hook_scrubs_transport_error_details(test) {
+		const util = new Util();
+		const secret = 'top secret/42';
+		const encoded_secret = encodeURIComponent(secret);
+		const hook = {
+			id: 'hook1', enabled: true, method: 'POST',
+			url: 'https://example.invalid/hook', headers: [],
+			body: '{{secrets.TOKEN}}', timeout: 5, retries: 0, follow: false
+		};
+		let result;
+		
+		// A request library error may echo its URL or request data.  Neither its
+		// description nor the detailed markdown report may reveal hook secrets.
+		const context = {
+			web_hooks: [hook],
+			getSecretsForType() { return { TOKEN: secret }; },
+			messageSub: util.messageSub.bind(util),
+			config: { get() { return {}; } },
+			logAction() {},
+			updateDailyCustomStat() {},
+			request: {
+				request(url, opts, callback) {
+					callback(new Error('Transport echoed ' + secret + ' and ' + encoded_secret));
+				}
+			}
+		};
+		
+		Actions.prototype.fireWebHook.call(context, hook, {}, function(err, response) { result = response; });
+		assert.equal( result.code, 'webhook' );
+		assert.ok( result.details.includes('**Error:**'), 'transport error is included in details' );
+		for (const output of [result.description, result.details]) {
+			assert.ok( output.includes('(REDACTED)'), 'secret was scrubbed' );
+			assert.ok( !output.includes(secret), 'literal secret was removed' );
+			assert.ok( !output.includes(encoded_secret), 'URL-encoded secret was removed' );
 		}
 	},
 

@@ -122,6 +122,7 @@ Web hooks can use encrypted secrets via templating:
 
 - Syntax: `{{ secrets.VAR_NAME }}` anywhere in `url`, `headers`, or `body`.
 - Assignment: Administrators must grant a secret to the hook in the secret editor. Without assignment, `secrets.*` resolves empty.
+- Access: Standard default users cannot edit web hooks. A full administrator must grant [edit_web_hooks](privileges.md#edit_web_hooks), directly or through a Role. Anyone with this privilege can redirect a saved hook's requests and send assigned secrets to a destination they control.
 - Security: Avoid placing secrets in the URL (they may end up in logs at the destination and xyOps records the composed request). Prefer headers or body.
 
 See [Secrets](secrets.md) for model, assignment and auditing details.
