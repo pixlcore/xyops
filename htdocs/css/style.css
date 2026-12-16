@@ -1242,6 +1242,14 @@ div.header_title.error {
 	color: var(--red);
 }
 
+body.firefox .data_grid_pagination i.mdi::before {
+	/* Allocate space for the full chevron so Firefox does not truncate the navigation link. */
+	transform: none;
+	font-size: 1.5em;
+	line-height: 0;
+	vertical-align: middle;
+}
+
 .data_grid.scroll {
 	--bg: var(--box-background-color) !important;
 	max-height: 30vh;
