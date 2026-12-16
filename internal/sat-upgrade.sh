@@ -120,7 +120,8 @@ echo "Decompressing archive..."
 tar zxf "$CORE_TGZ"
 rm -f "$CORE_TGZ"
 
-# Set some permissions
+# Allow jobs running as other users to traverse to the runtime without granting directory listing.
+chmod a+x "${INSTALL_DIR%/*}" . bin
 chmod 775 *.sh bin/*
 
 echo "Upgrade complete."

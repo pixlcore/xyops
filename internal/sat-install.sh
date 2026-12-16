@@ -109,7 +109,8 @@ rm -f "$CORE_TGZ"
 $CURL "${BASE_URL}/api/app/satellite/config?t=${AUTH_TOKEN}" > config.json
 chmod 600 config.json
 
-# Set some permissions
+# Allow jobs running as other users to traverse to the runtime without granting directory listing.
+chmod a+x "${INSTALL_DIR%/*}" . bin
 chmod 775 *.sh bin/*
 
 # install boot service
