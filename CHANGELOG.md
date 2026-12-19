@@ -1,5 +1,22 @@
 # xyOps Changelog
 
+## Version v1.1.23
+
+> December 18, 2026
+
+- [`a6815866`](https://github.com/pixlcore/xyops/commit/a68158666a14a4a766a206af5bc3cebaa7be051e): Version 1.1.23
+- [`a1d52dc8`](https://github.com/pixlcore/xyops/commit/a1d52dc8f0fcd6cabd1bab7f638a63ebf55250ae): Dep: Bump pixl-server-storage to v4.3.1 for error path bug fix in listFindCut
+- [`cb93a324`](https://github.com/pixlcore/xyops/commit/cb93a324f43c1b0f737914ca0a7051eee2345f6f): Fix: Allow non-root xySat jobs to traverse the install path
+- [`bde9fa4b`](https://github.com/pixlcore/xyops/commit/bde9fa4bb12137dc55ebdfefdd7fd13810a3423c): Fix: Cosmetic / Firefox: Prevent table pagination links from truncating.  Fixes #520.
+- [`5b91da02`](https://github.com/pixlcore/xyops/commit/5b91da02f8c1f4cf5cdcad03e746c78809052987): Fix: Suspend action rendering when email is omitted (fixes #519)
+- [`fb3ec630`](https://github.com/pixlcore/xyops/commit/fb3ec6309b613b53f52180ca3229a6ccfc30bcfe): Fix: Secure uploaded file responses and expand inline media support
+- [`9cc67337`](https://github.com/pixlcore/xyops/commit/9cc67337d1a88a1d2b76fc8f94e8663637d509fd): Fix: Authenticate job web hooks and prevent secret macro expansion
+- [`5ad0e530`](https://github.com/pixlcore/xyops/commit/5ad0e530e34f576c423aae6e09683152c3efc34b): Fix: Prevent cross-job and cross-server satellite job updates
+- [`90035908`](https://github.com/pixlcore/xyops/commit/90035908372351dc42bbe01a60b5f6f720ecc716): Doc: Trademarks: Update and expand to be more clear about usage.
+- [`60f04cdc`](https://github.com/pixlcore/xyops/commit/60f04cdc20c0edc63adfb99c03cb36a8824d9856): Feature: Add webhook TLS options via assigned secrets
+- [`9bf57f9e`](https://github.com/pixlcore/xyops/commit/9bf57f9ef3c914097a7aa146f4816c1c8dff88a0): Fix: Protect active jobs from forged workflow references
+- [`330062f1`](https://github.com/pixlcore/xyops/commit/330062f16590d3a327ced64a2613faddb47081de): Fix: Prevent forged workflow ancestry in launched jobs
+
 ## Version v1.1.22
 
 > December 10, 2026
