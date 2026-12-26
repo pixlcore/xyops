@@ -1,5 +1,14 @@
 # xyOps Changelog
 
+## Version v1.1.26
+
+> December 26, 2026
+
+- [`ef81d45d`](https://github.com/pixlcore/xyops/commit/ef81d45dbeee2eebf6be45bf434820a6e9602a3e): Version 1.1.26
+- [`bcd41b0d`](https://github.com/pixlcore/xyops/commit/bcd41b0dfae66faf7c52fc85be33564c7500f070): Dep: Bump pixl-server-web to v3.0.8 for multi-part post key parsing fix.
+- [`0a70b874`](https://github.com/pixlcore/xyops/commit/0a70b874627dfa3369b0e891c62338386285d5ef): Fix: Validate job labels in run_event requests
+- [`d26529e6`](https://github.com/pixlcore/xyops/commit/d26529e67be31aaf328cd673e69d8c3c6a5128bd): Fix: Reject reserved object keys in satellite server IDs
+
 ## Version v1.1.25
 
 > December 26, 2026
