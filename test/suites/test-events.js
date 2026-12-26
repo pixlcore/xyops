@@ -833,6 +833,39 @@ exports.tests = [
 		assert.deepEqual(workflow_job.workflow.state, { slow: { active: true } }, 'engine state survives graph edit');
 	},
 	
+	async function test_api_run_event_validates_job_labels(test) {
+		// Exercise the real request decoding and validation as an ordinary user.
+		// HTML and malformed labels must fail before a job can be launched.
+		for (var type of ['event', 'workflow']) {
+			for (var transport of ['post', 'query', 'json']) {
+				for (var label of ['<img src=x onerror=alert(1)>', '<svg onload=alert(1)', 'bad > label',
+					null, false, 0, 123, [], {}, { toString: 'invalid' }]) {
+					var fixture = createParamAPIFixture(type);
+					var incoming = { id: fixture.event.id, label };
+					var params = (transport == 'post') ? incoming : { id: fixture.event.id };
+					var query = (transport == 'query') ? incoming : {};
+					if (transport == 'json') params.json = JSON.stringify(incoming);
+					var response = fixture.invoke('run_event', params, query);
+					assert.equal(response.code, 'api', type + '/' + transport + ': invalid label rejected');
+					assert.match(response.description, /label/, 'error identifies the label field');
+					assert.equal(fixture.jobs.length, 0, 'invalid label never reaches job launch');
+				}
+				
+				// Empty labels and ordinary text remain valid and are stored verbatim.
+				for (var label of ['', 'Nightly Backup', 'QA & Production "test"', 'Line one\nLine two']) {
+					var fixture = createParamAPIFixture(type);
+					var incoming = { id: fixture.event.id, label };
+					var params = (transport == 'post') ? incoming : { id: fixture.event.id };
+					var query = (transport == 'query') ? incoming : {};
+					if (transport == 'json') params.json = JSON.stringify(incoming);
+					assert.equal(fixture.invoke('run_event', params, query).code, 0);
+					assert.equal(fixture.jobs.length, 1);
+					assert.equal(fixture.jobs[0].label, label, 'valid label is preserved');
+				}
+			}
+		}
+	},
+	
 	async function test_api_run_event_preserves_unsaved_event_tests(test) {
 		// Match the UI: submit the full edited Event record with test controls,
 		// without saving it. Keep the existing category/type/field restrictions.
