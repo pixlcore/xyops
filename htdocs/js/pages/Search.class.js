@@ -533,7 +533,7 @@ Page.Search = class Search extends Page.PageUtils {
 			var url = '#Job?id=' + pdata.job;
 			nice_file = this.getNiceFile( config.ui.titles.job_output_data, url, 'code-json');
 		}
-		else if (pdata.file.match(/^custom\/(html|table)/)) {
+		else if (pdata.file.match(/^custom\/(html|table|sections)/)) {
 			var url = '#Job?id=' + pdata.job;
 			nice_file = this.getNiceFile( config.ui.titles.user_content, url, 'account-details');
 		}

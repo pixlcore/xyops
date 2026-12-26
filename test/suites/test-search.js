@@ -1,7 +1,115 @@
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const vm = require('vm');
 const Tools = require('pixl-tools');
+const Config = require('pixl-config');
+const API = require('../../lib/api.js');
+const ui = require('../../internal/ui.json');
+
+async function searchJobFiles(job, params = {}) {
+	// Run the real WebSocket handler and iterator without starting a server or database job.
+	var handler = new API();
+	var messages = [];
+	var opts;
+	Object.assign(handler, {
+		config: new Config({ ui, secret_key: 'section-search-test' }, false, true),
+		logAPI() {},
+		storage: { getStream() { assert.fail('inline section search should not open files'); } },
+		dbSearchUpdate(options) { opts = options; opts.id = 'section-search'; return opts; }
+	});
+	handler.ws_search_job_files({
+		params: { match: 'needle', loc: 'Search', ...params },
+		socket: {
+			id: 'section-search', username: 'tester', loc: { loc: 'Search' },
+			computed: { privileges: { admin: true } },
+			send(cmd, data) { messages.push(data); }
+		}
+	});
+	await new Promise( (resolve, reject) => {
+		opts.iterator(job, err => err ? reject(err) : resolve());
+	});
+	opts.icount = 1;
+	opts.callback();
+	return {
+		rows: messages.filter(message => message.page_cmd == 'search_result').map(message => message.page_data),
+		complete: messages.find(message => message.page_cmd == 'search_complete').page_data
+	};
+}
 
 exports.tests = [
+	
+	async function test_search_job_file_sections() {
+		// All four section formats arrive as rendered HTML. Retained table rows and
+		// internal metadata must not produce extra matches alongside the visible content.
+		var job = {
+			id: 'section-job', sections: [
+				{ id: 'text', type: 'html', content: '<pre>First needle\nAnother NEEDLE</pre>' },
+				{ id: 'markdown', type: 'html', content: '<div class="markdown-body"><strong>needle</strong></div>' },
+				{ id: 'html', type: 'html', content: '<p>needle</p>' },
+				{ id: 'table', type: 'html', content: '<table><tr><td>needle</td></tr></table>', rows: [['needle']] },
+				{ id: 'needle', type: 'html', title: 'needle', caption: 'needle', content: '<p>No match</p>' },
+				{ id: 'deleted', type: 'html', delete: true, content: 'needle' },
+				null, 'needle', [], { type: 'html', content: { value: 'needle' } },
+				{ type: 'markdown', content: 'needle' }, { type: 'html' }
+			]
+		};
+		var original = structuredClone(job);
+		var { rows } = await searchJobFiles(job);
+		assert.deepEqual(rows.map(row => row.file), [0, 1, 2, 3].map(idx => 'custom/sections.' + idx + '.content'));
+		assert.deepEqual(rows.map(row => row.count), [2, 1, 1, 1]);
+		assert.deepEqual(rows[0].preview, { before: '<pre>First ', matched: 'needle', after: '' });
+		assert.ok(rows.every(row => row.job == job.id), 'each section result belongs to the job');
+		assert.deepEqual(job, original, 'search leaves section data unchanged');
+		
+		// Legacy jobs still work, including absent or malformed section collections.
+		for (var sections of [undefined, null, {}, [], 'needle']) {
+			var { rows } = await searchJobFiles({
+				id: 'legacy-job', sections, html: { content: 'needle' }, table: { header: ['Header'], rows: [['needle']] }
+			});
+			assert.deepEqual(rows.map(row => row.file), ['custom/html.content', 'custom/table']);
+		}
+	},
+	
+	async function test_search_job_file_sections_max() {
+		// Reaching the limit inside the section loop must stop before later sections,
+		// legacy content, inline output or stored files are searched.
+		var job = {
+			id: 'limited-job', sections: [
+				{ id: 'first', type: 'html', content: 'needle needle' },
+				{ id: 'second', type: 'html', content: 'needle' }
+			],
+			html: { content: 'needle' }, output: 'needle', files: [{ path: 'files/needle.txt' }]
+		};
+		var { rows, complete } = await searchJobFiles(job, { max: 1 });
+		assert.deepEqual(rows.map(row => row.file), ['custom/sections.0.content']);
+		assert.equal(rows[0].count, 2, 'the limit counts result rows, not occurrences');
+		assert.equal(complete.hit_max, true);
+	},
+	
+	async function test_search_job_file_sections_client() {
+		// Exercise the actual page handler so section placeholders link to Job Details,
+		// while distinct sections retain their own rows and repeated results are deduplicated.
+		var context = { Page: { PageUtils: class {} }, config: { ui }, commify: String };
+		vm.runInNewContext(fs.readFileSync(require.resolve('../../htdocs/js/pages/Search.class.js'), 'utf8'), context);
+		var page = new context.Page.Search();
+		var links = [];
+		var rendered = [];
+		page.div = { find() { return { find() { return { append(html) { rendered.push(html); } }; } }; } };
+		page.jobFileSearch = { count: 0, uniques: {} };
+		page.getNiceFile = (title, url, icon) => { links.push({ title, url, icon }); return title; };
+		page.getNiceJob = page.getNiceJobEvent = page.getRelativeDateTime = () => '';
+		page.updateJobFileSearchCount = () => {};
+		
+		for (var idx of [0, 1, 0]) {
+			page.handleJobFileSearchResult({
+				job: 'section-job', file: 'custom/sections.' + idx + '.content', count: 1,
+				preview: { before: '', matched: 'needle', after: '' }
+			});
+		}
+		assert.deepEqual(links, [0, 1].map(() => ({ title: ui.titles.user_content, url: '#Job?id=section-job', icon: 'account-details' })));
+		assert.equal(rendered.length, 2);
+		assert.equal(page.jobFileSearch.count, 2);
+	},
 	
 	// Jobs
 	
