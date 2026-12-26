@@ -737,7 +737,7 @@
 		},
 		"d_as_install_code": {
 			"label": "Command:",
-			"caption": "For Docker, Linux and macOS, paste this into a Terminal.  For Windows, hit <code>Win+R</code> and paste it right into the \"Run\" dialog."
+			"caption": "For Docker, Linux and macOS, paste this into a Terminal.  For Windows, open the Start menu, search for \"PowerShell\", open it, and then paste the command."
 		},
 		"fe_vg_filter": {
 			"title": "Filter server list"
@@ -8592,7 +8592,7 @@
 	"satellite_install_commands": {
 		"standard": "curl -s \"[base_url]/api/app/satellite/install?t=[token]\" | sudo sh",
 		"macos": "curl -s \"[base_url]/api/app/satellite/install?t=[token]&os=macos\" | sudo sh",
-		"windows": "powershell -Command \"IEX (Invoke-WebRequest -UseBasicParsing -Uri '[base_url]/api/app/satellite/install?t=[token]&os=windows').Content\"",
+		"windows": "irm \"[base_url]/api/app/satellite/install?t=[token]&os=windows\" | iex",
 		"docker": "docker run --detach --init --restart unless-stopped -v xysat-conf-[unique]:/etc/xysat -v /var/run/docker.sock:/var/run/docker.sock -e XYSAT_config_file=\"/etc/xysat/config.json\" -e XYOPS_setup=\"[base_url]/api/app/satellite/config?t=[token]\" --name \"xyops-worker-[unique]\" --hostname \"docker-[unique]\" [image]:[version]"
 	},
 	
