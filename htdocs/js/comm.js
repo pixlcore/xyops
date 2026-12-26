@@ -79,7 +79,7 @@ app.comm = {
 			Debug.trace('comm', "WebSocket connected successfully");
 			
 			// authenticate websocket now
-			socket.emit( 'authenticate', { attempt: self.attempt } );
+			socket.emit( 'authenticate', { attempt: self.attempt, csrf_token: app.csrf_token || '' } );
 		};
 		
 		socket.ws.onmessage = function (event) {
@@ -153,7 +153,6 @@ app.comm = {
 			
 			case 'login':
 				// auth successful
-				if (data.csrf_token) app.csrf_token = data.csrf_token;
 				if (Dialog.progress) Dialog.hideProgress();
 				
 				Debug.trace('user', "WebSocket auth successful!");

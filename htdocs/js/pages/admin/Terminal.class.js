@@ -10,6 +10,14 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 		// called once at page load
 		var self = this;
 		
+		app.doUserLogin = function(resp) {
+			delete resp.code;
+			for (var key in resp) {
+				this[key] = resp[key];
+			}
+			app.setPref('username', resp.username);
+		};
+		
 		app.doUserLogout = function() {
 			if (self.term) self.term.write(config.ui.pages.Terminal.access_denied + "\r\n");
 		};
@@ -27,6 +35,7 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 			obj: {
 				handleLogin: function() {
 					// user has logged in or reconnected
+					if (!self.term) return;
 					app.comm.sendCommand('termClientStart', { 
 						id: self.termID,  
 						server: self.server, 
@@ -51,6 +60,8 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 		// page activation
 		// title, icon, fields, limits, body
 		var self = this;
+		if (!this.requireLogin(args)) return true;
+		
 		$('body').addClass('terminal');
 		
 		if (!args) args = {};
@@ -377,6 +388,9 @@ Page.Terminal = class TermPage extends Page.PageUtils {
 	}
 	
 	onDeactivate() {
+		// Allow the login workflow to refresh or redirect before rendering.
+		if (!this.term) return true;
+		
 		// do not allow page to deactivate (standalone)
 		if (this.allowDeactivate) return true;
 		return false;

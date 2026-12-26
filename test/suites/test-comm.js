@@ -42,44 +42,76 @@ function createListener() {
 }
 
 exports.tests = [
-	function test_browser_socket_requires_same_origin(test) {
-		// A valid cookie must not authenticate a page from a different origin.
+	function test_browser_socket_requires_session_csrf_token(test) {
+		// Browser authentication requires the session's CSRF token when present.
+		// The configured email URL must not restrict the browser's origin.
 		var conductor = new Communication();
-		var messages, loads = 0;
+		var messages, logs, session_token, use_csrf, loads = 0, starts = 0;
 		Object.assign(conductor, {
 			master: true,
 			config: { get: () => 'https://xyops.example.com:443/app/' },
+			usermgr: { config: { get: () => use_csrf } },
 			server: { __version: 'test' },
-			logComm() {}, getErrorMessage() { return 'Invalid session'; },
+			logComm(...args) { logs.push(args); },
+			getErrorMessage() { return 'Invalid session'; },
 			getExtensionChecksum() { return ''; },
 			getComputedUser() { return { privileges: {} }; },
 			loadSession(args, callback) {
 				loads++;
-				callback(null, { id: 'test', csrf_token: 'private-token' }, { username: 'test' });
-			}
+				callback(null, { id: 'test', csrf_token: session_token }, { username: 'test' });
+			},
+			termClientStart() { starts++; }
 		});
 		
-		for (var origin of [undefined, 'null', 'invalid', 'https://attacker.example.com',
-			'https://xyops.example.com.attacker.com', 'http://xyops.example.com',
-			'https://xyops.example.com:8443', 'https://xyops.example.com']) {
-			messages = [];
-			var socket = {
-				request: { headers: { origin, cookie: 'session_id=' + 'a'.repeat(64) } },
-				send(cmd, data) { messages.push({ cmd, data }); }
-			};
-			conductor.handleSocketMessage(socket, { cmd: 'authenticate', data: {} });
-			if (origin == 'https://xyops.example.com') {
-				assert.equal(socket.auth, true);
-				assert.equal(messages[0].cmd, 'login');
-				assert.equal(messages[0].data.csrf_token, 'private-token');
-			}
-			else {
-				assert.equal(socket.auth, undefined);
-				assert.equal(loads, 0, 'reject untrusted origins before loading the session');
-				assert.deepEqual(messages, [{ cmd: 'auth_failure', data: { description: 'Invalid session' } }]);
+		// Disabling CSRF must also work for sessions that already contain a token.
+		// Keep compatibility with older sessions that have no token yet.
+		for (var scenario of [
+			{ enabled: true, token: 'private-token' },
+			{ enabled: true, token: undefined },
+			{ enabled: false, token: 'private-token' },
+			{ enabled: false, token: undefined }
+		]) {
+			use_csrf = scenario.enabled;
+			session_token = scenario.token;
+			
+			for (var origin of [undefined, 'null', 'https://sibling.example.com',
+				'http://alternate.example.com', 'http://xyops.example.com',
+				'https://xyops.example.com:8443', 'https://xyops.example.com']) {
+				for (var token of [undefined, null, '', 'wrong-token', 'private-token']) {
+					messages = [];
+					logs = [];
+					var socket = {
+						auth: false,
+						request: { headers: { origin, cookie: 'session_id=' + 'a'.repeat(64) } },
+						
+						send(cmd, data) { messages.push({ cmd, data }); }
+					};
+					var data = {};
+					if (token !== undefined) data.csrf_token = token;
+					var previous_loads = loads, previous_starts = starts;
+					conductor.handleSocketMessage(socket, { cmd: 'authenticate', data });
+					assert.equal(loads, previous_loads + 1, 'load the session regardless of origin');
+					assert.doesNotMatch(JSON.stringify(logs), /private-token|wrong-token/, 'auth logs never contain CSRF tokens');
+					
+					// Failed authentication must also block the socket's Terminal API.
+					conductor.handleSocketMessage(socket, { cmd: 'termClientStart', data: {} });
+					if (!use_csrf || !session_token || (token === session_token)) {
+						assert.equal(socket.auth, true);
+						assert.equal(socket.type, 'user');
+						assert.equal(starts, previous_starts + 1);
+						assert.deepEqual(messages, [{ cmd: 'login', data: { version: 'test', extChecksum: '' } }],
+							'login never discloses the session CSRF token');
+					}
+					else {
+						assert.equal(socket.auth, false);
+						assert.equal(socket.type, undefined);
+						assert.equal(starts, previous_starts, 'invalid token cannot start a terminal');
+						assert.deepEqual(messages, [{ cmd: 'auth_failure', data: { description: 'Invalid session' } }]);
+					}
+				}
 			}
 		}
-		assert.equal(loads, 1, 'only the configured origin loads the session');
+		
 		test.done();
 	},
 	
