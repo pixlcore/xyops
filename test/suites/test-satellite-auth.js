@@ -87,6 +87,30 @@ async function callJobAPI(method, params, use_api_key, handler_overrides) {
 }
 
 exports.tests = [
+	function test_satellite_hello_rejects_object_prototype_server_ids(test) {
+		// Reject inherited object keys before looking up a server or recording
+		// an activity entry from the unauthenticated hello payload.
+		var conductor = createConductor();
+		conductor.validateServer = ServerManager.prototype.validateServer;
+		conductor.storage = { normalizeKey: value => value };
+		conductor.servers = {};
+		conductor.logTransaction = function() { assert.fail('reserved ID must not reach the activity log'); };
+		
+		for (var id of Object.getOwnPropertyNames(Object.prototype)) {
+			var socket = createSocket();
+			conductor.handleSocketMessage(socket, { cmd: 'hello', data: {
+				id, hostname: 'test-satellite', username: '<b>untrusted</b>', ip: '<b>untrusted</b>'
+			} });
+			assert.deepEqual(socket.messages, [{ cmd: 'auth_failure', data: {
+				description: conductor.getErrorMessage('server.id_invalid_or_reserved', { id })
+			} }], 'reserved ID rejected: ' + id);
+			assert.equal(socket.server, undefined, 'rejected hello does not establish pending server state');
+			assert.equal(conductor.joins, 0);
+		}
+		
+		test.done();
+	},
+	
 	function test_satellite_hello_rejects_stream_server_ids(test) {
 		// Exercise the real hello validator.  Old stream tokens are identical
 		// to satellite tokens for IDs formed as "stream" + job ID.
