@@ -74,7 +74,7 @@
 		"pixl-server-storage": "^4.3.1",
 		"pixl-server-unbase": "^1.0.3",
 		"pixl-server-user": "^3.0.0",
-		"pixl-server-web": "^3.0.7",
+		"pixl-server-web": "^3.0.8",
 		"pixl-server-debug": "^1.0.0",
 		"pixl-tools": "^2.0.11",
 		"pixl-xyapp": "^3.0.0",
