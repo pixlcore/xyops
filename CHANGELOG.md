@@ -1,5 +1,14 @@
 # xyOps Changelog
 
+## Version v1.1.25
+
+> December 26, 2026
+
+- [`5b57b3f9`](https://github.com/pixlcore/xyops/commit/5b57b3f9fe4228ea31113f13a67be592632d325b): Version 1.1.25
+- [`bf9faba7`](https://github.com/pixlcore/xyops/commit/bf9faba74e402428e0f7acc0fa867f50a9239996): Fix: Simplify Windows xySat install command and direct users to open PowerShell first
+- [`1f152348`](https://github.com/pixlcore/xyops/commit/1f1523483c07e303fe3750023ba6592730e398fa): Fix: Job file search to include new job sections
+- [`6bd4f2ee`](https://github.com/pixlcore/xyops/commit/6bd4f2ee9dd7ce49d5e08691b685c26d638e8e32): Fix: WebSocket login regression and secure CSRF token exchange
+
 ## Version v1.1.24
 
 > December 25, 2026
