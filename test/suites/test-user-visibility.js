@@ -12,6 +12,12 @@ function makeUser(username, categories = [], groups = [], roles = [], privileges
 		active: 1,
 		password: 'private-password',
 		salt: 'private-salt',
+		recovery_key: 'private-recovery-key',
+		force_password_reset: 1,
+		fl_count: 2,
+		fl_date_code: 12345,
+		fp_count: 3,
+		fp_date_code: 12346,
 		email: username + '@localhost'
 	};
 }
@@ -133,6 +139,46 @@ function visibilityFixture() {
 
 exports.tests = [
 	
+	async function test_user_redaction() {
+		// Compare against an independent expected profile, so every security field
+		// must be absent while ordinary and custom properties remain available.
+		var engine = makeEngine([]);
+		var user = Object.assign( makeUser('redacted'), {
+			force_password_change: 1,
+			custom_preferences: { compact: true }
+		} );
+		var original = Tools.copyHash(user, true);
+		var profile = {
+			username: 'redacted', categories: [], groups: [], roles: [], privileges: {},
+			full_name: 'redacted Full Name', icon: 'account', active: 1,
+			email: 'redacted@localhost', force_password_change: 1,
+			custom_preferences: user.custom_preferences
+		};
+		var redacted = engine.redactUser(user);
+		assert.deepEqual(redacted, profile);
+		assert.notEqual(redacted, user, 'redaction returns a new object');
+		assert.equal(redacted.custom_preferences, user.custom_preferences, 'custom values remain shallow copies');
+		assert.deepEqual(user, original, 'redaction leaves the full user untouched');
+		assert.deepEqual(engine.redactUser(profile), profile, 'profiles without security fields are supported');
+	},
+	
+	async function test_user_change_redaction() {
+		// The change hook shares its redacted copy between activity logging and
+		// self updates, while storage and authorization retain the full record.
+		var user = makeUser('changed');
+		var original = Tools.copyHash(user, true);
+		var engine = makeEngine([user]);
+		var socket = addSocket(engine, user);
+		var activity = null;
+		engine.logActivity = (action, data) => { activity = data; };
+		changed(engine, 'user_update', user);
+		assert.deepEqual(activity.user, engine.redactUser(user));
+		var update = socket.messages.find( message => message.cmd == 'self_update' );
+		assert.ok(update, 'the account receives its profile update');
+		assert.deepEqual(update.data.user, activity.user);
+		assert.deepEqual(user, original, 'logging and broadcasting leave the full record untouched');
+	},
+	
 	async function test_user_visibility_login() {
 		var fixture = visibilityFixture();
 		var engine = makeEngine(fixture.users, fixture.roles);
@@ -203,6 +249,9 @@ exports.tests = [
 		} );
 		assert.equal(response.code, 0);
 		assert.equal(users[0].full_name, 'Updated Target');
+		assert.deepEqual(response.user, engine.redactUser(users[0]), 'settings response removes security fields');
+		assert.equal(users[0].recovery_key, target.recovery_key, 'saving settings retains the stored recovery key');
+		assert.equal(users[0].fl_count, target.fl_count, 'saving settings retains stored security counters');
 		for (var name of ['target', 'compatible', 'unrestricted', 'admin']) {
 			var messages = engine.sockets[name].messages.filter( message => message.cmd == 'single' );
 			assert.equal(messages.length, 1, name + ' receives compatible profile update');
@@ -210,7 +259,9 @@ exports.tests = [
 			assert.deepEqual(Object.keys(messages[0].data.item).sort(), ['full_name', 'icon', 'roles', 'username']);
 		}
 		assert.equal(engine.sockets.foreign.messages.length, 0, 'foreign tenant receives no profile update');
-		assert.ok(engine.sockets.target.messages.some( message => message.cmd == 'self_update' ));
+		var update = engine.sockets.target.messages.find( message => message.cmd == 'self_update' );
+		assert.ok(update);
+		assert.deepEqual(update.data.user, response.user, 'self update uses the same redaction as the settings response');
 	},
 	
 	async function test_user_visibility_user_changes() {
