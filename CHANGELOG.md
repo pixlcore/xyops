@@ -1,5 +1,13 @@
 # xyOps Changelog
 
+## Version v1.1.27
+
+> December 26, 2026
+
+- [`7c51a2de`](https://github.com/pixlcore/xyops/commit/7c51a2dedb831822616dfe39d6076961fee01406): Version 1.1.27
+- [`207a8047`](https://github.com/pixlcore/xyops/commit/207a80472a18cbae7e5f55473c9638b83b373003): Fix: Centralize user redaction across server responses and activity logs
+- [`ef35810e`](https://github.com/pixlcore/xyops/commit/ef35810e804302769b4a17992c0f3b2c8ec104cf): Fix: Legacy WebSocket reconnects after conductor upgrades
+
 ## Version v1.1.26
 
 > December 26, 2026
