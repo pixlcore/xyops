@@ -4,7 +4,6 @@
 // See the LICENSE.md file in this repository.
 
 const assert = require('node:assert/strict');
-const fs = require('fs');
 const cp = require('child_process');
 const Tools = require('pixl-tools');
 const Config = require('pixl-config');
@@ -106,7 +105,7 @@ function renderMail(args, format) {
 			fancyMailTemplate: '<html><body>{{markdown}}</body></html>',
 			logDebug: function() {},
 			loadMailTemplate(name, callback) {
-				callback(null, fs.readFileSync('sample_conf/emails/activity.txt', 'utf8'));
+				callback(null, ui.server.emails[name]);
 			},
 			sendEmail(message, args, callback) {
 				var mailer = new PixlMail();
