@@ -77,7 +77,7 @@ exports.tests = [
 			for (var origin of [undefined, 'null', 'https://sibling.example.com',
 				'http://alternate.example.com', 'http://xyops.example.com',
 				'https://xyops.example.com:8443', 'https://xyops.example.com']) {
-				for (var token of [undefined, null, '', 'wrong-token', 'private-token']) {
+				for (var token of [undefined, null, '', false, 0, 'wrong-token', 'private-token']) {
 					messages = [];
 					logs = [];
 					var socket = {
@@ -106,12 +106,84 @@ exports.tests = [
 						assert.equal(socket.auth, false);
 						assert.equal(socket.type, undefined);
 						assert.equal(starts, previous_starts, 'invalid token cannot start a terminal');
-						assert.deepEqual(messages, [{ cmd: 'auth_failure', data: { description: 'Invalid session' } }]);
+						if (!token) {
+							// Legacy clients need the version announcement to offer a refresh,
+							// but this compatibility message does not authenticate the socket.
+							assert.deepEqual(messages, [{ cmd: 'login', data: {
+								forceRefresh: true, version: 'test', extChecksum: ''
+							} }]);
+						}
+						else {
+							assert.deepEqual(messages, [{ cmd: 'auth_failure', data: { description: 'Invalid session' } }]);
+						}
 					}
 				}
 			}
 		}
 		
+		test.done();
+	},
+	
+	function test_legacy_browser_socket_login_does_not_grant_access(test) {
+		// Exercise the real receive listener on a reconnect from an old client.
+		// Even an admin session must not grant any socket access without its token.
+		var { conductor, ws } = createListener();
+		var socket = Object.values(conductor.sockets)[0];
+		var messages = [], calls = [];
+		ws.readyState = WebSocket.OPEN;
+		ws.send = function(json) { messages.push(JSON.parse(json)); };
+		socket.request.headers.cookie = 'session_id=' + 'a'.repeat(64);
+		Object.assign(conductor, {
+			master: true,
+			usermgr: { config: { get: () => true } },
+			server: { __version: 'test' },
+			getExtensionChecksum() { return 'extensions'; },
+			getComputedUser() {
+				calls.push('getComputedUser');
+				return { privileges: { admin: true } };
+			},
+			loadSession(args, callback) {
+				callback(null, { id: 'test', csrf_token: 'private-token' }, { username: 'admin' });
+			}
+		});
+		
+		// Record entry into every protected browser command handler.  Assertions
+		// run outside the listener because it deliberately catches handler errors.
+		for (var method of ['termClientStart', 'termClientResize', 'termClientWrite',
+			'termClientFiles', 'ws_search_job_files', 'sendExtMessage']) {
+			conductor[method] = function() { calls.push('protected command'); };
+		}
+		ws.emit('message', JSON.stringify({ cmd: 'authenticate', data: { attempt: 2 } }));
+		assert.deepEqual(messages, [{ cmd: 'login', data: {
+			forceRefresh: true, version: 'test', extChecksum: 'extensions'
+		} }], 'only announce the version, without a CSRF token or reconnect data');
+		
+		// The client sends user_nav and flushes queued commands after login.
+		// The server must ignore these despite the client believing it is authed.
+		for (var cmd of ['user_nav', 'termClientStart', 'termClientResize',
+			'termClientWrite', 'termClientFiles', 'search_job_files', 'ext_msg']) {
+			ws.emit('message', JSON.stringify({ cmd, data: { loc: 'Home' } }));
+		}
+		assert.deepEqual(calls, [], 'no user computation or protected command handler runs');
+		assert.equal(socket.auth, false, 'compatibility login leaves the socket unauthenticated');
+		for (var field of ['type', 'user', 'username', 'session_id', 'admin', 'computed', 'loc']) {
+			assert.equal(socket[field], undefined, 'no authenticated socket field: ' + field);
+		}
+		assert.ok(!conductor.navChanged, 'unauthenticated navigation has no side effects');
+		
+		// The pending socket must not receive user, admin, page, or data broadcasts.
+		conductor.doUserBroadcastAll('update', { private: true });
+		conductor.doAdminBroadcastAll('update', { private: true });
+		conductor.doUserBroadcast('admin', 'update', { private: true });
+		conductor.doPageBroadcast('Home', 'update', { private: true });
+		conductor.doPageRestrictedBroadcast('Home', 'update', { private: true }, {});
+		for (var method of ['doUserBroadcastAllEvents', 'doUserBroadcastAllCategories',
+			'doUserBroadcastAllGroups', 'doUserBroadcastAllServers', 'doUserBroadcastAllActiveAlerts']) {
+			conductor[method]();
+		}
+		assert.equal(messages.length, 1, 'no protected broadcasts reach the unauthenticated socket');
+		assert.deepEqual(conductor.getSocketNavData(), {}, 'socket is absent from authenticated navigation data');
+		assert.deepEqual(conductor.errors, [], 'no handler errors were swallowed');
 		test.done();
 	},
 	
