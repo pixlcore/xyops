@@ -60,6 +60,7 @@
 		{ "id": "send_emails", "title": "Send Emails", "icon": "email-fast-outline" },
 		{ "id": "bulk_export", "title": "Bulk Export", "icon": "database-export-outline" },
 		{ "id": "update_state", "title": "Update State", "icon": "state-machine" },
+		{ "id": "revoke_user_sessions", "title": "Revoke User Sessions", "icon": "account-cancel-outline" },
 		{ "id": "see_all_users", "title": "See All Users", "icon": "account-multiple" }
 	],
 	

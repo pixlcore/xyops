@@ -659,6 +659,119 @@ exports.tests = [
 		assert.equal(result.callback_count, 1, 'completed the API request once');
 	},
 
+	async function test_admin_logout_all_privileges(test) {
+		// Exercise real authentication, role resolution and revocation against
+		// isolated records. The target is an administrator, which is allowed.
+		var cases = [
+			{ name: 'ordinary user', privileges: {}, code: 'access' },
+			{ name: 'direct user grant', privileges: { revoke_user_sessions: true }, code: 0 },
+			{ name: 'user role grant', roles: ['revoker'], code: 0 },
+			{ name: 'administrator', privileges: { admin: true }, code: 0 },
+			{ name: 'disabled user', active: 0, privileges: { revoke_user_sessions: true }, code: 'session' },
+			{ name: 'ordinary API key', key: true, code: 'access' },
+			{ name: 'direct API key grant', key: true, privileges: { revoke_user_sessions: true }, code: 0 },
+			{ name: 'API key role grant', key: true, roles: ['revoker'], code: 0 },
+			{ name: 'disabled role', key: true, roles: ['disabled'], code: 'access' },
+			{ name: 'administrator API key', key: true, privileges: { admin: true }, code: 0 },
+			{ name: 'disabled API key', key: true, active: 0, privileges: { revoke_user_sessions: true }, code: 'session' },
+			{ name: 'expired API key', key: true, expires: 1, privileges: { revoke_user_sessions: true }, code: 'session' },
+			{ name: 'no credentials', anonymous: true, code: 'session' }
+		];
+		
+		for (var item of cases) {
+			var api = new API();
+			var deleted = [];
+			var messages = [];
+			var jobs = [];
+			var finished = 0;
+			var state = {};
+			var caller = {
+				id: 'krevoke', username: 'integration', title: item.name,
+				active: ('active' in item) ? item.active : 1, expires: item.expires || 0,
+				privileges: item.privileges || {}, roles: item.roles || [],
+				categories: ['limited'], groups: ['limited']
+			};
+			var records = {
+				'sessions/caller': { id: 'caller', username: caller.username },
+				'users/integration': caller,
+				'sessions/target-one': { username: 'admin' },
+				'sessions/target-two': { username: 'admin' }
+			};
+			var history = [
+				{ action: 'user_login', session_id: 'target-one' },
+				{ action: 'user_update' },
+				{ action: 'user_login', session_id: 'target-two' }
+			];
+			
+			Object.assign(api, {
+				master: true, config: new Config({ ui }, false, true),
+				roles: [
+					{ id: 'revoker', enabled: true, privileges: { revoke_user_sessions: true } },
+					{ id: 'disabled', enabled: false, privileges: { revoke_user_sessions: true } }
+				],
+				api_keys: [], api: { logError() {} }, logAPI() {}, logError() {},
+				getErrorMessage: Util.prototype.getErrorMessage,
+				getState: key => state[key], putState: (key, value) => { state[key] = value; },
+				usermgr: { config: { get: () => false }, normalizeUsername: name => name },
+				sockets: {
+					target: { type: 'user', username: 'admin', auth: true, send: name => messages.push(name) },
+					other: { type: 'user', username: 'other', auth: true, send() { assert.fail('unrelated socket notified'); } }
+				},
+				storage: {
+					get(key, callback) { callback(records[key] ? null : new Error('Not found'), records[key]); },
+					delete(key, callback) { deleted.push(key); delete records[key]; callback(); },
+					listEach(key, iterator, callback) {
+						assert.equal(key, 'security/admin');
+						async.eachOfSeries(history, iterator, callback);
+					}
+				},
+				startInternalJob(opts) {
+					jobs.push(opts);
+					return { id: 'irevoke', finish() { finished++; } };
+				}
+			});
+			
+			// Authenticate API keys through the actual loader, including its
+			// disabled/expired checks and removal of the key creator's username.
+			var headers = {};
+			if (item.key) {
+				caller.key = Tools.digestHex('fixture-key' + caller.id, 'sha256');
+				api.api_keys = [caller];
+				headers['x-api-key'] = 'fixture-key';
+			}
+			var args = {
+				params: { username: 'admin' }, query: {},
+				cookies: (item.key || item.anonymous) ? {} : { session_id: 'caller' },
+				request: { method: 'POST', headers }
+			};
+			var response = await new Promise(resolve => api.api_admin_logout_all(args, resolve));
+			
+			// The API responds before the sweep; let the isolated background work finish.
+			await new Promise(resolve => setImmediate(resolve));
+			assert.equal(response.code, item.code, item.name);
+			assert.equal(finished, item.code === 0 ? 1 : 0, item.name + ': job completion');
+			assert.deepEqual(deleted, item.code === 0 ? ['sessions/target-one', 'sessions/target-two'] : [], item.name + ': session deletion');
+			assert.deepEqual(messages, item.code === 0 ? ['logout'] : [], item.name + ': socket notification');
+			assert.equal(api.sockets.target.auth, item.code !== 0, item.name + ': target socket authorization');
+			assert.equal(api.sockets.other.auth, true, item.name + ': unrelated socket remains authorized');
+			
+			if (item.code === 0) {
+				assert.equal(response.id, 'irevoke');
+				assert.equal(jobs[0].username, item.key ? caller.id : caller.username, 'job identifies the calling credential');
+				assert.ok(records['sessions/caller'], 'unrelated session remains intact');
+				
+				// The new grant must not unlock other administrator APIs.
+				if (!caller.privileges.admin) {
+					var other_args = { params: {}, query: {}, cookies: {}, request: { method: 'POST', headers: {} } };
+					if (item.key) other_args.request.headers['x-api-key'] = 'fixture-key';
+					else other_args.cookies.session_id = 'caller';
+					var denied = await new Promise(resolve => api.api_get_internal_jobs(other_args, resolve));
+					assert.equal(denied.code, 'access', item.name + ': administrator API remains protected');
+				}
+			}
+		}
+	},
+
   async function test_admin_logout_all(test) {
     // logout all sessions for admin user via background job
     let { data } = await this.request.json(this.api_url + '/app/admin_logout_all/v1', { username: 'admin' });

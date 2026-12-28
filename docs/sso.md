@@ -241,6 +241,8 @@ For security-related role or privilege removals, please use the administrator-le
 
 The user's next SSO login will apply the updated group mappings.  Enable `replace_roles` and/or `replace_privileges` for the assignments you manage externally, so the new mappings remove previous assignments.  With the default additive behavior, logging in again does not remove previously granted roles or privileges.
 
+To automate session invalidation after external group membership changes, grant a dedicated API Key only the [revoke_user_sessions](privileges.md#revoke_user_sessions) privilege and call [admin_logout_all](api.md#admin_logout_all) with the affected `username`.  This permits logging out any user, including administrators, without granting full administrator access.  The **Logout...** button on the **Edit User** screen remains an administrator-level feature.
+
 Logging the user out only at the identity provider or authentication proxy does not necessarily invalidate their independent xyOps sessions.  For revocation, make sure to perform the xyOps logout procedure above.  See [Logging Out](#logging-out) for more on the separate logout layers.
 
 SSO login starts when the browser loads the main HTML page without an existing xyOps session.  Refreshing the page with an existing session does not reapply group mappings.  Ordinary API requests authenticate using a xyOps session or an API key and do not trigger the SSO login flow.

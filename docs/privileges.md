@@ -208,5 +208,10 @@ Toggle scheduler, update event cursors and stats, and update the sync metadata.
 
 This privilege changes global system state without category or group filtering. It can stop or start scheduling for the entire system, and changing event cursors can cause catch-up runs to be skipped or repeated. Reserve it for users and API Keys you trust to manage system-wide scheduling and state.
 
+### revoke_user_sessions
+Log out all xyOps sessions for a specified user and deauthorize their connected sockets using the [admin_logout_all](api.md#admin_logout_all) API. This allows identity-management integrations to invalidate sessions after external group membership changes without full administrator access. See [SSO session behavior and revoking access](sso.md#session-behavior-and-revoking-access).
+
+This privilege applies to any user, including administrators, regardless of category or group restrictions. It does not grant user-editing access or access to the administrator screens. It is not included in the default user privileges; grant it explicitly to trusted Users, API Keys, or Roles.
+
 ### see_all_users
 For category or group restricted users, allow them to see all users in the system.

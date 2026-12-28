@@ -6420,7 +6420,9 @@ Notes:
 POST /api/app/admin_logout_all/v1
 ```
 
-Log out all active sessions for a specific user and deauthorize any connected sockets. Admin only. Executes as an internal job; returns immediately.
+Log out all active sessions for a specific user and deauthorize any connected sockets. Requires a valid user session or API Key with the [revoke_user_sessions](privileges.md#revoke_user_sessions) privilege. Administrators retain access automatically. Executes as an internal job; returns immediately.
+
+This operation can target any user, including administrators, regardless of the caller's category or group restrictions. It ends xyOps sessions; it does not change the user's account, roles, or privileges or end upstream identity-provider sessions. For SSO revocation procedures, see [Session Behavior and Revoking Access](sso.md#session-behavior-and-revoking-access).
 
 Parameters:
 
@@ -6440,7 +6442,7 @@ Example response:
 { "code": 0, "id": "imj97z8isl3bqvas" }
 ```
 
-In addition to the [Standard Response Format](#standard-response-format), this includes an `id` property, which is an internal job ID (the bulk logout happens asynchronously in the background).  To track the progress of the job, poll the [get_internal_jobs](#get_internal_jobs) API.
+In addition to the [Standard Response Format](#standard-response-format), this includes an `id` property, which is an internal job ID (the bulk logout happens asynchronously in the background). Administrators can track progress using the [get_internal_jobs](#get_internal_jobs) API. The `revoke_user_sessions` privilege alone does not grant access to that administrator-only endpoint.
 
 ### admin_search_logs
 
