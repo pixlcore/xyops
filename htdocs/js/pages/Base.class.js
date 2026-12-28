@@ -613,11 +613,13 @@ Page.Base = class Base extends Page {
 		var sicon = this.getNiceServerIcon(item);
 		var html = '<span class="nowrap" title="' + encode_attrib_entities(text) + '">';
 		var icon = '<i class="mdi mdi-' + (item.offline ? 'close-network-outline' : (sicon || 'router-network')) + '"></i>';
+		
+		// Server titles and hostname fallbacks are plain text, never HTML.
 		if (link) {
-			html += '<a href="#Servers?id=' + item.id + '" data-server="' + item.id + '" onClick="return $P().clickServer(this,event)">' + icon + '<span data-private>' + text + '</span></a>';
+			html += '<a href="#Servers?id=' + item.id + '" data-server="' + item.id + '" onClick="return $P().clickServer(this,event)">' + icon + '<span data-private>' + encode_entities(text) + '</span></a>';
 		}
 		else {
-			html += icon + '<span data-private>' + text + '</span>';
+			html += icon + '<span data-private>' + encode_entities(text) + '</span>';
 		}
 		
 		html += '</span>';
