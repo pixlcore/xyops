@@ -216,7 +216,9 @@ This regex string limits which filenames are scanned by the file search APIs (de
 ## quick_monitors
 <!-- Title: Quick Monitors -->
 
-This array defines built-in metrics to collect (defaults include CPU, memory, disk, and network presets).  These are displayed on server detail pages for real-time monitoring.
+This array customizes the Quick Monitor charts displayed for real-time monitoring.  xyOps includes stock CPU, memory, disk, and network charts, and this setting defaults to an empty array.
+
+Add a definition with a new ID to append a chart.  To customize a stock chart, add a full definition with the same ID.  Existing lists that include every stock ID keep their configured order.
 
 ## extensions
 <!-- Title: Extension Configuration -->

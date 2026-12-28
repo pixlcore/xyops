@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const Tools = require('pixl-tools');
+const Config = require('pixl-config');
+const Configuration = require('../../lib/api/config.js');
+const Monitoring = require('../../lib/monitor.js');
+const ui = require('../../internal/ui.json');
 
 exports.tests = [
 
@@ -175,6 +179,57 @@ exports.tests = [
 		assert.ok( !!data.code, 'expected error for missing data_type' );
 	},
 
+	async function test_admin_save_quick_monitors(test) {
+		// Exercise the save handler and compiler without waiting for a file reload.
+		const stock = ui.server.quick_monitors;
+		const custom = { id: '_qm_custom', title: 'Custom Memory', source: 'mem.free', type: 'bytes' };
+		const override = { ...stock[0], title: 'Custom CPU', source: 'cpu.currentLoad' };
+		const context = Object.assign(new Monitoring(), {
+			config: new Config({ ui, quick_monitors: [] }, false, true),
+			monitors: [],
+			alerts: [],
+			requireMaster: () => true,
+			requirePost: () => true,
+			requireAdmin: () => true,
+			loadSession: (args, callback) => callback(null, {}, {}),
+			logAPI() {},
+			logMonitor() {},
+			logTransaction() {},
+			getClientInfo() {},
+			updateConfigOverrides(overrides) {
+				this.config.set('quick_monitors', overrides.quick_monitors);
+			}
+		});
+		context.precompileMonitors();
+		assert.deepEqual(context.quickMonitors, stock);
+		
+		function save(quick_monitors) {
+			return new Promise(resolve => Configuration.prototype.api_admin_update_config.call(context, {
+				params: { quick_monitors }
+			}, resolve));
+		}
+		
+		let response = await save([custom]);
+		assert.equal(response.code, 0);
+		assert.deepEqual(response.quick_monitors, [...stock, custom]);
+		assert.deepEqual(context.config.get('quick_monitors'), [custom]);
+		assert.equal(context.expressionCache[custom.id].evalSync({ mem: { free: 42 } }), 42);
+		
+		response = await save([custom, override]);
+		assert.deepEqual(response.quick_monitors, [override, ...stock.slice(1), custom]);
+		assert.equal(context.expressionCache[override.id].evalSync({ cpu: { currentLoad: 12 } }), 12);
+		
+		const legacy = [custom, ...stock.slice(1).reverse(), override];
+		response = await save(legacy);
+		assert.deepEqual(response.quick_monitors, legacy);
+		assert.deepEqual(context.quickMonitors, legacy);
+		
+		response = await save([]);
+		assert.deepEqual(response.quick_monitors, stock);
+		assert.equal(context.expressionCache[custom.id], undefined);
+		assert.equal(context.expressionCache[override.id].evalSync({ cpu: { avgLoad: 2 } }), 2);
+	},
+	
 	async function test_api_get_quickmon_data_all(test) {
 		// get quickmon data for all servers
 		let { data } = await this.request.json( this.api_url + '/app/get_quickmon_data/v1', {} );

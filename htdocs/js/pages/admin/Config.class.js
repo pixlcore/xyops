@@ -375,10 +375,13 @@ Page.Config = class Config extends Page.PageUtils {
 					var sub_key = RegExp.$1;
 					set_path( config, sub_key, overrides[key] );
 				}
-				else if (key.match(/^(base_app_url|debug|email_from|https_port|quick_monitors|hostname_display_strip|ip_display_strip|default_user_privileges|default_user_prefs|job_universal_limits|job_universal_actions|log_columns)$/)) {
+				else if (key.match(/^(base_app_url|debug|email_from|https_port|hostname_display_strip|ip_display_strip|default_user_privileges|default_user_prefs|job_universal_limits|job_universal_actions|log_columns)$/)) {
 					set_path( config, key, overrides[key] );
 				}
 			}
+			
+			// The server returns the merged chart list.  Editor rows keep the raw overrides.
+			if (Array.isArray(resp.quick_monitors)) config.quick_monitors = resp.quick_monitors;
 			
 			self.triggerSaveComplete();
 			app.showMessage('success', 'changes_saved');

@@ -153,7 +153,7 @@ QuickMon (Quick Monitors) are lightweight, predefined real-time monitors sampled
 - **Retention**: The last 60 seconds per server is stored in memory.
 - **Display**: Real-time graphs and gauges on Server and Group pages. New samples stream live via websockets.
 - **Snapshots**: The most recent 60-second series is embedded into all server and group snapshots.
-- **Config**: Definitions live in `config.json` under [quick_monitors](config.md#quick_monitors). Each preset includes `id`, `source` path (from the per-second agent data), `type` (integer/float/bytes), and optional delta/time options mirroring monitor behavior.
+- **Config**: Customize the stock definitions in `config.json` under [quick_monitors](config.md#quick_monitors). Each preset includes `id`, `source` path (from the per-second agent data), `type` (integer/float/bytes), and optional delta/time options mirroring monitor behavior.
 - **Platforms**: Supported on Linux and macOS.
 
 QuickMon complements minute-level monitors: use QuickMon for immediate visibility, and standard monitors for historical analysis and alerting.
@@ -331,5 +331,5 @@ A few notes:
 - We prefixed our ID with `_qm_` to ensure it will never collide with any [Monitor.id](data.md#monitor-id)s or [Alert.id](data.md#alert-id)s.
 - Replace `MY_PLUGIN_ID` with the [Plugin.id](data.md#plugin-id) of your Monitor Plugin.
 - The `source` is in [XYEXP](xyexp.md) format, and thus we can use utility functions like `integer()` and also divide the value by 1000 to get celsius.
-- The QuickMon graphs are rendered in the order they appear in the [quick_monitors](config.md#quick_monitors) array.
+- Stock graphs appear first, followed by custom graphs in the order you add them. If your [quick_monitors](config.md#quick_monitors) array includes every stock ID, xyOps uses the order of that array for all graphs.
 - After saving the xyOps configuration file, please wait a few seconds, then refresh the web UI for the graph changes to take effect.
