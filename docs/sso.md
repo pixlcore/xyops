@@ -222,11 +222,28 @@ This would apply both roles to all users in the `pixlcore` IdP group.
 
 If your IdP specifies group roles delimited with a character other than comma (e.g. pipe), use the [SSO.group_role_separator](config.md#sso-group_role_separator) property to customize it.
 
-Now, by default, these roles and privileges are applied "additively" to user records.  Meaning, they will never *remove* a role or privilege.  This is so you can manually apply your own user roles and permissions using the xyOps Admin UI, and everything plays nice.  However, if you do not want this behavior, and instead want your IdP to be the single source of truth for all user roles and privileges, set `replace_roles` and/or `replace_privileges` to true.  Those will replace **all** the roles and/or privileges with whatever we get from the IdP group map (this includes the default set for new users).  This sync happens on every user login, replacing any local changes made in xyOps.
+Now, by default, these roles and privileges are applied "additively" to user records.  Meaning, they will never *remove* a role or privilege.  This is so you can manually apply your own user roles and permissions using the xyOps Admin UI, and everything plays nice.  However, if you do not want this behavior, and instead want your IdP to be the single source of truth for all user roles and privileges, set `replace_roles` and/or `replace_privileges` to true.  Those will replace **all** the roles and/or privileges with whatever we get from the IdP group map (this includes the default set for new users).  This sync happens on each SSO login that establishes a new xyOps session, replacing any local changes made in xyOps.
 
 Note that not all identity providers send along groups by default.  In many cases you will have to manually enable it in your IdP admin portal.
 
 See [Privileges](privileges.md) for more on xyOps user roles and privileges.
+
+#### Session Behavior and Revoking Access
+
+After a successful SSO login, xyOps maintains its own independent application session.  Resuming that session does not repeat the SSO login flow or reapply group mappings, even if the trusted proxy supplies updated group headers.  xyOps has no independent connection to your directory or identity provider to retrieve subsequent group membership changes.  Removing a user from an external group therefore does not automatically update their stored xyOps roles and privileges or invalidate their existing xyOps sessions.
+
+For security-related role or privilege removals, please use the administrator-level **Logout All Sessions** feature:
+
+1. Remove the external group membership and make sure your authentication proxy or SSO provider supplies the updated groups.  Account for any upstream caching before allowing the user to log in again.
+2. Log into xyOps as an administrator.
+3. Open **Admin > Users** and edit the affected user to open the **Edit User** screen.
+4. Click **Logout...** and confirm logging out all of the user's sessions.
+
+The user's next SSO login will apply the updated group mappings.  Enable `replace_roles` and/or `replace_privileges` for the assignments you manage externally, so the new mappings remove previous assignments.  With the default additive behavior, logging in again does not remove previously granted roles or privileges.
+
+Logging the user out only at the identity provider or authentication proxy does not necessarily invalidate their independent xyOps sessions.  For revocation, make sure to perform the xyOps logout procedure above.  See [Logging Out](#logging-out) for more on the separate logout layers.
+
+SSO login starts when the browser loads the main HTML page without an existing xyOps session.  Refreshing the page with an existing session does not reapply group mappings.  Ordinary API requests authenticate using a xyOps session or an API key and do not trigger the SSO login flow.
 
 ### Admin Bootstrap
 
