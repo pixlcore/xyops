@@ -833,6 +833,58 @@ exports.tests = [
 		assert.deepEqual(workflow_job.workflow.state, { slow: { active: true } }, 'engine state survives graph edit');
 	},
 	
+	async function test_api_job_updates_validate_labels(test) {
+		// Keep the real authorization and validators for both update APIs.
+		// Rejected labels must never reach live jobs, storage or broadcasts.
+		for (var mode of ['event', 'workflow', 'adhoc', 'admin_active', 'admin_complete']) {
+			for (var label of ['<img src=x onerror=alert(1) ', '<img src=x onerror=alert(1)>', 'bad > label',
+				null, false, 0, 123, [], {}, { toString: 'invalid' },
+				'', 'Nightly Backup', 'QA & Production "test"', 'Line one\nLine two', undefined]) {
+				var fixture = createActionAPIFixture(mode == 'workflow' ? 'workflow' : 'event');
+				var api = fixture.api;
+				var job = api.activeJobs[fixture.event.id];
+				job.label = 'Original Label';
+				if (mode == 'adhoc') job.type = 'adhoc';
+				var method = mode.startsWith('admin_') ? 'update_job' : 'update_active_job';
+				fixture.user.privileges.admin = mode.startsWith('admin_');
+				var broadcasts = [];
+				var writes = [];
+				api.doPageRestrictedBroadcast = function(page, name, params, updated) {
+					broadcasts.push(Tools.copyHash(updated, true));
+				};
+				api.unbase = {
+					update(index, id, params, callback) {
+						writes.push(Tools.copyHash(params, true));
+						Tools.mergeHashInto(job, params);
+						callback(null, job);
+					}
+				};
+				if (mode == 'admin_complete') delete api.activeJobs[job.id];
+				var before = Tools.copyHash(job, true);
+				var params = { id: job.id };
+				if (label !== undefined) params.label = label;
+				var response = fixture.invoke(method, params);
+				var valid = (label === undefined) || ((typeof(label) == 'string') && !/[<>]/.test(label));
+				
+				if (!valid) {
+					assert.equal(response.code, 'api', mode + ': invalid label rejected');
+					assert.match(response.description, /label/, 'error identifies the label field');
+					assert.deepEqual(job, before, 'rejected update leaves the job unchanged');
+					assert.equal(writes.length, 0, 'rejected update is not persisted');
+					assert.equal(broadcasts.length, 0, 'rejected update is not broadcast');
+				}
+				else {
+					var expected = (label === undefined) ? before.label : label;
+					assert.equal(response.code, 0, mode + ': valid update succeeds');
+					assert.equal(job.label, expected, 'valid label is preserved, including empty labels');
+					assert.equal(writes.length, mode == 'admin_complete' ? 1 : 0);
+					assert.equal(broadcasts.length, 1, 'successful update is broadcast');
+					assert.equal(broadcasts[0].label, expected, 'broadcast contains the saved label');
+				}
+			}
+		}
+	},
+	
 	async function test_api_run_event_validates_job_labels(test) {
 		// Exercise the real request decoding and validation as an ordinary user.
 		// HTML and malformed labels must fail before a job can be launched.

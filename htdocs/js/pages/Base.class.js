@@ -537,7 +537,7 @@ Page.Base = class Base extends Page {
 			
 			var html = '<span class="nowrap">';
 			var icon = '<i class="mdi mdi-' + icon_id + '"></i>';
-			html += icon + title;
+			html += icon + strip_html(title);
 			
 			html += '</span>';
 			return html;
@@ -545,7 +545,7 @@ Page.Base = class Base extends Page {
 		else if ('plabel' in job) {
 			// custom label for event (from workflow node)
 			return this.getNiceEvent(job.event, link, {
-				title: job.plabel
+				title: strip_html(job.plabel)
 			});
 		}
 		else if (job.event_revision) {
