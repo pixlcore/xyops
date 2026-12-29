@@ -41,12 +41,7 @@ Page.Tickets = class Tickets extends Page.PageUtils {
 		var preset = find_object( app.user.searches, { uri: Nav.currentAnchor() } );
 		
 		if (preset) {
-			// possibly highlight search preset tab
-			app.highlightTab( 'Tickets_' + preset.name.replace(/\W+/g, '') );
-			
-			// expand section if applicable
-			var $sect = $('#tab_Tickets_' + preset.name.replace(/\W+/g, '')).parent().prev();
-			if ($sect.length && $sect.hasClass('section_title')) app.page_manager.expandSidebarGroup( $sect );
+			app.highlightSearchPreset(preset.uri);
 			
 			var icon = preset.icon || '';
 			if (!icon) icon = 'magnify';
@@ -364,7 +359,7 @@ Page.Tickets = class Tickets extends Page.PageUtils {
 		
 		app.api.get( 'app/search_tickets', { query, count: 1 }, function(resp) {
 			var count = resp.list.length ? self.getNiceDashNumber(resp.list.length) : "";
-			var $search = $(`#d_section_my_ticket_searches > a.section_item[href='#${preset.uri}']`);
+			var $search = app.getSearchPresetTab(preset.uri);
 			$search.children('.sbs_ticket_search_count').html( preset.count ? count : '' );
 			
 			// Highlight only while results are non-zero, restoring the default styles at zero.

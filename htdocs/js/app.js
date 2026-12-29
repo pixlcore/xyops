@@ -648,7 +648,6 @@ app.extend({
 				if (!icon) icon = 'magnify';
 				
 				var $search = $('<a></a>')
-					.prop('id', 'tab_Search_' + search.name.replace(/\W+/g, ''))
 					.attr('href', '#' + search.uri)
 					.addClass('section_item')
 					.html( '<i class="mdi mdi-' + icon + '">&nbsp;</i>' + search.name );
@@ -674,7 +673,6 @@ app.extend({
 				if (search.uri in app.ticketCountCache) cached_value = app.ticketCountCache[search.uri];
 				
 				var $search = $('<a></a>')
-					.prop('id', 'tab_Tickets_' + search.name.replace(/\W+/g, ''))
 					.attr('href', '#' + search.uri)
 					.addClass('section_item')
 					.html( `<i class="mdi mdi-${icon}">&nbsp;</i><span class="sbs_ticket_search_label">${search.name}</span><span class="sbs_ticket_search_count">${search.count ? cached_value : ''}</span>` );
@@ -696,6 +694,24 @@ app.extend({
 		
 		// add ticket preset counts
 		setTimeout( function() { $P('Tickets').updateAllPresetCounts(); }, 100 );
+	},
+	
+	getSearchPresetTab: function(uri) {
+		// Compare the raw link target so URI punctuation is treated as text.
+		var href = '#' + uri;
+		return $('#d_section_my_job_searches > a.section_item, #d_section_my_ticket_searches > a.section_item').filter( function() {
+			return this.getAttribute('href') === href;
+		} ).first();
+	},
+	
+	highlightSearchPreset: function(uri) {
+		// Highlight the preset and expand its sidebar group, if present.
+		var $tab = this.getSearchPresetTab(uri);
+		$('.sidebar .section_item').removeClass('active').addClass('inactive');
+		$tab.removeClass('inactive').addClass('active');
+		
+		var $sect = $tab.parent().prev();
+		if ($sect.hasClass('section_title')) this.page_manager.expandSidebarGroup( $sect );
 	},
 	
 	notifyUserNav: function(loc) {

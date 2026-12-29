@@ -22,6 +22,7 @@ process.chdir( path.dirname( __dirname ) );
 
 // load app's config file
 var config = require('../conf/config.json');
+var ui = require('../internal/ui.json');
 
 // merge in config overrides
 if (fs.existsSync('conf/overrides.json')) {
@@ -156,6 +157,7 @@ var storage = new StandaloneStorage(config.Storage, function(err) {
 			user.password = bcrypt.hashSync( user.password + user.salt );
 			user.privileges = { admin: 1 };
 			
+			Tools.mergeHashInto( user, ui.default_user_prefs );
 			Tools.mergeHashInto( user, config.default_user_prefs );
 			
 			storage.put( 'users/' + normalizeUsername(username), user, function(err) {

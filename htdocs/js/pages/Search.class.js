@@ -28,12 +28,7 @@ Page.Search = class Search extends Page.PageUtils {
 		var preset = find_object( app.user.searches, { uri: Nav.currentAnchor() } );
 		
 		if (preset) {
-			// possibly highlight search preset tab
-			app.highlightTab( 'Search_' + preset.name.replace(/\W+/g, '') );
-			
-			// expand section if applicable
-			var $sect = $('#tab_Search_' + preset.name.replace(/\W+/g, '')).parent().prev();
-			if ($sect.length && $sect.hasClass('section_title')) app.page_manager.expandSidebarGroup( $sect );
+			app.highlightSearchPreset(preset.uri);
 			
 			var icon = preset.icon || '';
 			if (!icon) icon = 'magnify';

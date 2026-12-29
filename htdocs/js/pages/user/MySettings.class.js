@@ -743,6 +743,11 @@ Page.MySettings = class MySettings extends Page.Base {
 		});
 	}
 	
+	get_default_user_prefs() {
+		// merge stock user prefs and custom user prefs
+		return merge_objects( config.ui.default_user_prefs, config.default_user_prefs );
+	}
+	
 	reset_keys() {
 		// reset hot keys to defaults
 		var user = app.user;
@@ -756,7 +761,7 @@ Page.MySettings = class MySettings extends Page.Base {
 	reset_loc() {
 		// reset localization settings
 		var user = app.user;
-		var defaults = config.default_user_prefs;
+		var defaults = this.get_default_user_prefs();
 		
 		user.language = defaults.language;
 		user.region = defaults.region;
@@ -771,7 +776,7 @@ Page.MySettings = class MySettings extends Page.Base {
 	reset_ui() {
 		// reset ui settings
 		var user = app.user;
-		var defaults = config.default_user_prefs;
+		var defaults = this.get_default_user_prefs();
 		
 		user.motion = defaults.motion;
 		user.contrast = defaults.contrast;
@@ -789,7 +794,7 @@ Page.MySettings = class MySettings extends Page.Base {
 	reset_notify() {
 		// reset notification settings
 		var user = app.user;
-		var defaults = config.default_user_prefs;
+		var defaults = this.get_default_user_prefs();
 		
 		user.toast_loc = defaults.toast_loc;
 		user.toast_max_stacked = defaults.toast_max_stacked || 8;
@@ -804,7 +809,7 @@ Page.MySettings = class MySettings extends Page.Base {
 	reset_av() {
 		// reset av settings
 		var user = app.user;
-		var defaults = config.default_user_prefs;
+		var defaults = this.get_default_user_prefs();
 		
 		user.filters = deep_copy_object(defaults.filters);
 		
@@ -816,7 +821,7 @@ Page.MySettings = class MySettings extends Page.Base {
 	reset_admin() {
 		// reset admin settings
 		var user = app.user;
-		var defaults = config.default_user_prefs;
+		var defaults = this.get_default_user_prefs();
 		
 		user.admin_hide_notify_sys = false;
 		user.admin_hide_notify_user = false;

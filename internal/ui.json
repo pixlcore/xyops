@@ -383,6 +383,90 @@
 		"extension": { "name": "extension", "list": "extensions", "icon": "puzzle-outline" }
 	},
 	
+	"default_user_prefs": {
+		"language": "",
+		"region": "",
+		"num_format": "",
+		"hour_cycle": "h12",
+		"timezone": "",
+		"color_acc": false,
+		"flat_acc": false,
+		"privacy_mode": false,
+		"notifications": false,
+		"toast_loc": "bottom_left",
+		"toast_max_stacked": 8,
+		"toast_max_unstacked": 2,
+		"effects": true,
+		"page_info": true,
+		"contrast": "auto",
+		"motion": "auto",
+		"volume": 7,
+		"filters": {
+			"brightness": 100,
+			"contrast": 100,
+			"hue": 0,
+			"saturation": 100,
+			"sepia": 0,
+			"grayscale": 0
+		},
+		"searches": [
+			{
+				"name": "All Completed",
+				"uri": "Search",
+				"icon": "cloud-search-outline"
+			},
+			{
+				"name": "Successes",
+				"uri": "Search?result=success",
+				"icon": "check-circle-outline"
+			},
+			{
+				"name": "Errors",
+				"uri": "Search?result=error",
+				"icon": "alert-decagram-outline"
+			},
+			{
+				"name": "Warnings",
+				"uri": "Search?result=warning",
+				"icon": "alert-outline"
+			},
+			{
+				"name": "Criticals",
+				"uri": "Search?result=critical",
+				"icon": "fire-alert"
+			},
+			{
+				"name": "All Tickets",
+				"uri": "Tickets",
+				"icon": "text-box-multiple-outline"
+			},
+			{
+				"name": "Open Tickets",
+				"uri": "Tickets?status=open",
+				"icon": "label-variant-outline",
+				"count": true
+			},
+			{
+				"name": "Overdue Tickets",
+				"uri": "Tickets?status=open&query=due%3A%3Ctoday",
+				"icon": "calendar-alert",
+				"count": true
+			},
+			{
+				"name": "My InBox",
+				"uri": "Tickets?status=open&assignee=self",
+				"icon": "email-variant",
+				"count": true
+			},
+			{
+				"name": "My Drafts",
+				"uri": "Tickets?status=draft&username=self",
+				"icon": "dots-horizontal",
+				"count": true
+			}
+		]
+	},
+	
 	"plugin_type_descriptions": {
 		"event": "**Event Plugins** contain the code that runs your actual jobs.  They run on the target server for the event, and are expected to consume JSON on STDIN and output JSON on STDOUT, to communicate with xyOps regarding the job, and to denote the completion and status.  For more information see [Event Plugins](#Docs/plugins/event-plugins).",
 		"monitor": "**Monitor Plugins** run the specified code every minute on every targeted server to graph custom data.  For example, you can use this to monitor your own application status, and produce output that feeds multiple graphs.  For more information see [Monitor Plugins](#Docs/plugins/monitor-plugins).",

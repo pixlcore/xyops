@@ -685,7 +685,11 @@ See [Privileges](privileges.md) for more details on privileges.
 ## default_user_prefs
 <!-- Title: Default User Preferences -->
 
-This object sets default UI preferences for new users (locale, theme, motion/contrast, volume, saved searches, etc.), merged into profiles at creation/login.
+This object sets the initial UI preferences for new users, including locale, appearance, volume, and saved searches.
+
+xyOps starts with the stock preferences in the UI catalog. Each key you set under `default_user_prefs` in `conf/config.json` overrides the corresponding catalog value. Omitted keys inherit their catalog defaults.
+
+To customize saved searches for new users, set `default_user_prefs.searches` to the complete list you want them to receive. A custom array replaces the entire stock list. Omit `searches` to use the stock presets, or set it to `[]` to start with an empty list.
 
 See [User](data.md#user) for details on what properties can be specified here.
 
