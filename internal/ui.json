@@ -484,6 +484,20 @@
 	},
 	
 	"dom": {
+		"d_ete_event_limits": {
+			"label": "Limits:",
+			"caption": "Enable all resource limits for the test run."
+		},
+		"d_ete_event_input": {
+			"label": "Data Input:",
+			"caption": "Optionally customize the JSON input data for the job.  This is used to simulate data being passed to it from a previous job."
+		},
+		"t_ee_triggers": {
+			"cols": ["<i class=\"mdi mdi-checkbox-marked-outline\"></i>", "Description", "Type", "Tags", "Actions"],
+			"data_type": "item",
+			"item_name": "item",
+			"item_name_plural": "items"
+		},
 		"t_job_custom_output": {
 			"data_type": "item",
 			"item_name": "item",
@@ -3356,12 +3370,6 @@
 				"item_name_plural": "jobs",
 				"empty_msg": "No active jobs found."
 			},
-			"t_ee_triggers": {
-				"cols": ["<i class=\"mdi mdi-checkbox-marked-outline\"></i>", "Description", "Type", "Tags", "Actions"],
-				"data_type": "item",
-				"item_name": "item",
-				"item_name_plural": "items"
-			},
 			"fe_el_status": {
 				"title": "Select Status",
 				"options": [
@@ -3418,14 +3426,6 @@
 			},
 			"fe_ve_filter": {
 				"title": "Filter job list"
-			},
-			"d_ete_event_limits": {
-				"label": "Limits:",
-				"caption": "Enable all resource limits for the test run."
-			},
-			"d_ete_event_input": {
-				"label": "Data Input:",
-				"caption": "Optionally customize the JSON input data for the job.  This is used to simulate data being passed to it from a previous job."
 			},
 			"d_ete_event_params": {
 				"label": "User Parameters:",
