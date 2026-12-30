@@ -1,5 +1,21 @@
 # xyOps Changelog
 
+## Version v1.1.28
+
+> December 30, 2026
+
+- [`2ece0940`](https://github.com/pixlcore/xyops/commit/2ece0940ccff039bf3390290d79afc7a1356a14e): Version 1.1.28
+- [`4d4a50a4`](https://github.com/pixlcore/xyops/commit/4d4a50a492e1dfa0609d572acb9d158493601a01): Fix: Shared workflow editor catalog lookups
+- [`b4e812ae`](https://github.com/pixlcore/xyops/commit/b4e812ae197c601d574b3dbecc99d954888b905d): Fix: Stored XSS in job label updates
+- [`36b4a1e0`](https://github.com/pixlcore/xyops/commit/36b4a1e0a87e9836ec6fcc3386cb55bf6a32445f): Feature: Move default user preferences into the localization catalog
+- [`17273c76`](https://github.com/pixlcore/xyops/commit/17273c764d46ec210d779346975ac08826c876a3): Feature: Move stock Quick Monitors into the localization catalog
+- [`8a129906`](https://github.com/pixlcore/xyops/commit/8a129906ac13e1c8d8ea9111328bed1b48218c06): Feature: Add revoke_user_sessions privilege for least-privilege session invalidation
+- [`582aafef`](https://github.com/pixlcore/xyops/commit/582aafef613f86271b09aa389095e993c0b76441): Docs: SSO: Clarify SSO session behavior and administrator logout procedure for access revocation
+- [`0cf1c935`](https://github.com/pixlcore/xyops/commit/0cf1c935b99ecfe6e258462896c9b481f83f89c0): Fix: Escape server titles in HTML labels
+- [`58fa8d14`](https://github.com/pixlcore/xyops/commit/58fa8d14e23c65f53889dfef529373424aaabc5c): Fix: Prevent WebSocket user and satellite role mixing
+- [`952a6a47`](https://github.com/pixlcore/xyops/commit/952a6a47652b5ab93230ad42c98759a29804a5c8): Feature: Move bundled hook text templates into the localization catalog
+- [`09919b2b`](https://github.com/pixlcore/xyops/commit/09919b2bb69f30b983288927a57a8ff94cc8b453): Feature: Move bundled email templates into the localization catalog
+
 ## Version v1.1.27
 
 > December 26, 2026
