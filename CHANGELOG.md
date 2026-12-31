@@ -1,5 +1,17 @@
 # xyOps Changelog
 
+## Version v1.1.29
+
+> December 31, 2026
+
+- [`4af4f3f5`](https://github.com/pixlcore/xyops/commit/4af4f3f55a04ac47e3ff324d9512cd09c5569da8): Version 1.1.29
+- [`7d1da7a1`](https://github.com/pixlcore/xyops/commit/7d1da7a11c0e3d499017dec17532197f0639324c): Fix: Prevent workflow job nodes from injecting runtime properties
+- [`274c8a8d`](https://github.com/pixlcore/xyops/commit/274c8a8de757283716913934eb4423ea13c7e5c1): Fix: Prevent stored XSS in the Diagnostic Report
+- [`4e115b87`](https://github.com/pixlcore/xyops/commit/4e115b87ff667244ad03154468f850d45bb5d60a): Dep: Bump ws to v7.5.16 for vuln fix. Fixes #530
+- [`3f88893f`](https://github.com/pixlcore/xyops/commit/3f88893f74ac1abd53725f79fb3c450ff47c5bb2): Fix: Prevent workflow node changes from bypassing parameter locks
+- [`f5dd5462`](https://github.com/pixlcore/xyops/commit/f5dd546273f66290f57ff655b6047359e2f48e88): Fix: Fix stored XSS in workflow job outputs
+- [`e2df4721`](https://github.com/pixlcore/xyops/commit/e2df4721faad04aaaca47ceceb8cffd1604f3c09): Fix: Use the shared template loader for ticket bodies
+
 ## Version v1.1.28
 
 > December 30, 2026
