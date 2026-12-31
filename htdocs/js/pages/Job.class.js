@@ -608,7 +608,8 @@ Page.Job = class Job extends Page.PageUtils {
 		// show logs from all jobs inline
 		var self = this;
 		app.api.get( 'app/download_workflow_job_logs', { id: this.job.id, t: this.token, inline: 1 }, function(resp) {
-			var html = '<div class="markdown-body">' + marked.parse( resp.text, config.ui.marked_config) + '</div>';
+			// Workflow reports contain untrusted job descriptions and output.
+			var html = '<div class="markdown-body">' + renderMarkdownText(resp.text) + '</div>';
 			self.div.find('#d_job_wf_log > div.box_content').html( html ).buttonize();
 			self.highlightCodeBlocks('#d_job_wf_log div.markdown-body');
 		} );
