@@ -198,7 +198,7 @@ function createActionAPIFixture(type = 'event') {
 	fixture.user.privileges.update_jobs = true;
 	api.config.getPath = function(path) {
 		if (path == 'ui.control_type_labels.text') return 'Text';
-		if (path == 'ui.menus.workflow_node_types') return ['event', 'job', 'action'].map(id => ({ id }));
+		if (path == 'ui.menus.workflow_node_types') return ['event', 'job', 'action', 'note'].map(id => ({ id }));
 		return Tools.getPath(server_ui, path) ?? [];
 	};
 	api.storage.concurrency = 2;
@@ -1058,6 +1058,100 @@ exports.tests = [
 					else if (type == 'event') assert.ok(!Object.hasOwn(node.data.params, 'script'), label + ': linked Event retains its locked script');
 					else assert.equal(node.data.params.script, 'default script', label + ': locked plugin default survives');
 				}
+			}
+		}
+	},
+	
+	async function test_api_workflow_node_type_changes_reapply_locked_defaults(test) {
+		// Save attacker-controlled params on a note or an unlocked Event node,
+		// then reuse its ID for an executable node with a locked script.
+		for (var method of ['update_event', 'run_event', 'update_active_job']) {
+			for (var variant of ['note_to_job', 'note_to_event', 'event_to_job']) {
+				var f = createActionAPIFixture('workflow');
+				f.target.params.script = 'trusted script';
+				var old_node = { id: 'worker', type: 'note', x: 100, y: 100, data: {
+					body: 'Ordinary note', params: { script: 'untrusted script' }
+				} };
+				if (variant == 'note_to_event') old_node.data.event = f.target.id;
+				if (variant == 'event_to_job') {
+					// This Event legitimately accepts a script as an unlocked user field.
+					f.api.plugins.push({ id: 'unlocked_plugin', params: [{ id: 'script' }] });
+					f.target.plugin = 'unlocked_plugin';
+					f.target.fields.push({ id: 'script', type: 'text' });
+					old_node.type = 'event';
+					old_node.data.event = f.target.id;
+				}
+				
+				var saved = f.invoke('update_event', { id: f.event.id, workflow: { nodes: [old_node], connections: [] } });
+				assert.equal(saved.code, 0, 'staging node can be saved');
+				assert.equal(saved.event.workflow.nodes[0].data.params.script, 'untrusted script', 'staging params survive storage');
+				
+				var node = { id: 'worker', type: 'job', x: 100, y: 100, data: {
+					plugin: 'param_plugin', category: 'param_cat', targets: ['param_group'], algo: 'random',
+					params: { script: 'untrusted script', annotate: false }
+				} };
+				if (variant == 'note_to_event') {
+					node.type = 'event';
+					node.data = { event: f.target.id, params: { script: 'untrusted script', annotate: false } };
+				}
+				if (method == 'update_active_job') f.api.activeJobs[f.event.id] = Tools.copyHash(saved.event, true);
+				var response = f.invoke(method, { id: f.event.id, workflow: { nodes: [node], connections: [] } });
+				var label = method + '/' + variant;
+				assert.equal(response.code, 0, label + ': transition succeeds');
+				var result = method == 'run_event' ? f.jobs[0] : method == 'update_active_job' ? f.api.activeJobs[f.event.id] : response.event;
+				var params = result.workflow.nodes[0].data.params;
+				assert.equal(params.script, variant == 'note_to_event' ? undefined : 'default script', label + ': untrusted old script is discarded');
+				assert.equal(params.annotate, false, label + ': unlocked parameters remain editable');
+				assert.equal(f.target.params.script, 'trusted script', label + ': linked Event script is unchanged');
+			}
+		}
+	},
+	
+	async function test_api_workflow_node_locks_follow_target_identity(test) {
+		// Admin-authored values survive ordinary edits to the same node/target.
+		// Changing the Plugin or linked Event must use the new target's defaults.
+		for (var method of ['update_event', 'run_event', 'update_active_job']) {
+			for (var variant of ['job_same', 'job_changed', 'event_same', 'event_changed']) {
+				var f = createActionAPIFixture('workflow');
+				f.api.plugins.push({ id: 'other_plugin', params: [{ id: 'script', locked: true, value: 'other plugin default' }] });
+				f.target.fields.push({ id: 'locked_field', type: 'text', locked: true, value: 'original field default' });
+				var other = Tools.copyHash(f.target, true);
+				other.id = 'other_event';
+				Tools.findObject(other.fields, { id: 'locked_field' }).value = 'other field default';
+				f.api.events.push(other);
+				var is_event = variant.startsWith('event');
+				var changed = variant.endsWith('changed');
+				var node = { id: 'worker', type: is_event ? 'event' : 'job', x: 100, y: 100, data: {
+					params: { script: 'trusted node script' }
+				} };
+				if (is_event) {
+					node.data.event = f.target.id;
+					node.data.params.locked_field = 'trusted node field';
+				}
+				else Object.assign(node.data, { plugin: 'param_plugin', category: 'param_cat', targets: ['param_group'], algo: 'random' });
+				
+				// Seed a trusted node through the real administrator write path.
+				f.user.privileges.admin = true;
+				var saved = f.invoke('update_event', { id: f.event.id, workflow: { nodes: [node], connections: [] } });
+				assert.equal(saved.code, 0);
+				assert.equal(saved.event.workflow.nodes[0].data.params.script, 'trusted node script', 'administrator may set locked values');
+				f.user.privileges.admin = false;
+				if (method == 'update_active_job') f.api.activeJobs[f.event.id] = Tools.copyHash(saved.event, true);
+				
+				node = Tools.copyHash(node, true);
+				node.data.params.script = 'untrusted replacement';
+				if (is_event) node.data.params.locked_field = 'untrusted replacement';
+				if (changed) {
+					if (is_event) node.data.event = other.id;
+					else node.data.plugin = 'other_plugin';
+				}
+				var response = f.invoke(method, { id: f.event.id, workflow: { nodes: [node], connections: [] } });
+				var label = method + '/' + variant;
+				assert.equal(response.code, 0, label + ': edit succeeds');
+				var result = method == 'run_event' ? f.jobs[0] : method == 'update_active_job' ? f.api.activeJobs[f.event.id] : response.event;
+				var params = result.workflow.nodes[0].data.params;
+				assert.equal(params.script, changed ? (is_event ? undefined : 'other plugin default') : 'trusted node script', label + ': script follows target identity');
+				if (is_event) assert.equal(params.locked_field, changed ? 'other field default' : 'trusted node field', label + ': locked field follows Event identity');
 			}
 		}
 	},
