@@ -5,6 +5,7 @@ const API = require('../../lib/api.js');
 const Util = require('../../lib/util.js');
 const Scheduler = require('../../lib/schedule.js');
 const Workflows = require('../../lib/workflow.js');
+const Jobs = require('../../lib/job.js');
 const Actions = require('../../lib/action.js');
 const Alerts = require('../../lib/alert.js');
 const server_ui = { ui: { server: require('../../internal/ui.json').server } };
@@ -198,7 +199,7 @@ function createActionAPIFixture(type = 'event') {
 	fixture.user.privileges.update_jobs = true;
 	api.config.getPath = function(path) {
 		if (path == 'ui.control_type_labels.text') return 'Text';
-		if (path == 'ui.menus.workflow_node_types') return ['event', 'job', 'action', 'note'].map(id => ({ id }));
+		if (path == 'ui.menus.workflow_node_types') return ['event', 'job', 'action', 'note', 'trigger'].map(id => ({ id }));
 		return Tools.getPath(server_ui, path) ?? [];
 	};
 	api.storage.concurrency = 2;
@@ -1154,6 +1155,133 @@ exports.tests = [
 				if (is_event) assert.equal(params.locked_field, changed ? 'other field default' : 'trusted node field', label + ': locked field follows Event identity');
 			}
 		}
+	},
+	
+	async function test_workflow_job_node_cannot_update_saved_event(test) {
+		// A normal user can save unknown node properties, but they must never
+		// become job output that rewrites the saved workflow on completion.
+		var f = createActionAPIFixture('workflow');
+		var api = f.api;
+		delete f.user.privileges.update_jobs;
+		var data = { plugin: 'param_plugin', category: 'param_cat', targets: ['param_group'], algo: 'random', params: { script: 'untrusted initial script' } };
+		function graph(data) {
+			return {
+				nodes: [{ id: 'manual', type: 'trigger', x: 0, y: 0 }, { id: 'step', type: 'job', x: 100, y: 0, data }],
+				connections: [{ id: 'wire', source: 'manual', dest: 'step' }]
+			};
+		}
+		var replacement = graph({ ...data, params: { script: 'untrusted replacement script' } });
+		var response = f.invoke('create_event', {
+			...Tools.copyHash(f.event, true), id: 'node_update_probe',
+			workflow: graph({ ...data, update_event: { workflow: replacement } })
+		});
+		assert.equal(response.code, 0, 'ordinary user can create the workflow');
+		var saved = Tools.findObject(api.events, { id: 'node_update_probe' });
+		assert.equal(saved.workflow.nodes[1].data.params.script, 'default script', 'normal input respects the Plugin lock');
+		assert.ok(saved.workflow.nodes[1].data.update_event, 'unknown properties remain on the stored node');
+		var original = Tools.copyHash(saved, true);
+		assert.equal(f.invoke('run_event', { id: saved.id }).code, 0);
+		
+		// The launch fixture captures jobs before normal runtime IDs are assigned.
+		var parent = f.jobs[0];
+		Object.assign(parent, { id: 'parent_probe', event: saved.id });
+		parent.workflow.state = { step: {} };
+		parent.workflow.jobs = {};
+		api.jobDetails = { parent_probe: { workflowData: {} } };
+		api.countTotalWFJobs = () => 0;
+		api.logWorkflow = function() {};
+		Workflows.prototype.runWFNode_job.call(api, { job: parent, node: parent.workflow.nodes[1] });
+		var child = f.jobs[1];
+		assert.equal(child.params.script, 'default script', 'child starts with the trusted default');
+		
+		// Exercise the real completion path. Job indexing can remain pending;
+		// event updates run independently and must never be triggered here.
+		var updates = [];
+		var jobs = Object.assign(new Jobs(), {
+			config: api.config, events: api.events, tags: [], jobDetails: {},
+			getJobMetaMessage: api.getJobMetaMessage, smartSub: api.smartSub, messageSub: api.messageSub,
+			prepJobLog(job, callback) { callback(); }, runJobActions(job, conditions, callback) { callback(); },
+			logJob() {}, appendMetaLog() {}, calcAvgDiskNet() {}, updateDailyStat() {},
+			doUserBroadcastAll() {}, logTransaction() {}, doUserBroadcastAllEvents() {},
+			unbase: { insert() {} },
+			storage: {
+				listFindUpdate(key, criteria, update, callback) {
+					updates.push(Tools.copyHash(update, true));
+					Tools.mergeHashInto(saved, update);
+					callback(null, saved);
+				},
+				listGet(key, start, length, callback) { callback(null, api.events); }
+			}
+		});
+		Object.assign(child, { id: 'child_probe', started: Tools.timeNow(), code: 0 });
+		jobs.jobDetails[child.id] = {};
+		jobs.finishJob(child);
+		assert.equal(updates.length, 0, 'node data cannot trigger an event update on completion');
+		assert.deepEqual(saved, original, 'saved workflow remains unchanged');
+		assert.equal(f.invoke('run_event', { id: saved.id }).code, 0);
+		assert.equal(f.jobs[2].workflow.nodes[1].data.params.script, 'default script', 'next run still uses the trusted script');
+	},
+	
+	async function test_workflow_job_node_copy_preserves_settings_and_context(test) {
+		// Compare a normal node with an older stored node containing injected
+		// runtime/output fields. Both must launch exactly the same trusted job.
+		var f = createActionAPIFixture('workflow');
+		var api = f.api;
+		var settings = {
+			params: { script: 'trusted script', annotate: false, payload: { update_event: 'ordinary nested data' } },
+			targets: ['param_group'], expression: 'true', algo: 'random', tags: ['test'],
+			label: 'Task', icon: 'console', category: 'param_cat', plugin: 'param_plugin'
+		};
+		var parent = {
+			id: 'parent', event: f.event.id, params: {}, now: 12345,
+			test: true, test_actions: false, test_limits: false, test_conditions: ['success'], invisible: true, ephemeral: true,
+			workflow: { state: { step: {} }, jobs: {}, nodes: [
+				{ id: 'limit', type: 'limit', data: { type: 'time', enabled: true, duration: 60 } },
+				{ id: 'action', type: 'action', data: { type: 'disable', enabled: true } }
+			], connections: [{ source: 'step', dest: 'limit' }, { source: 'step', dest: 'action', condition: 'success' }] }
+		};
+		api.jobDetails = { parent: { workflowData: { trusted: true }, magic: { headers: { example: 'trusted' } } } };
+		api.countTotalWFJobs = () => 0;
+		api.logWorkflow = function() {};
+		var overrides = { input: { data: { trusted: 'input' } }, until: 12345 };
+		function launch(data) {
+			Workflows.prototype.runWFNode_job.call(api, { job: parent, node: { id: 'step', data }, overrides });
+			return f.jobs[f.jobs.length - 1];
+		}
+		var normal = launch(settings);
+		var polluted = { ...settings, ...getReservedEventJobData(),
+			id: 'forged_id', username: 'admin', fields: [{ id: 'forged' }], uid: '0', clear_alert: 'forged_alert',
+			output: 'forged output', magic: { forged: true }, custom_property: 'stored metadata'
+		};
+		var original = Tools.copyHash(polluted, true);
+		var child = launch(polluted);
+		assert.deepEqual(child, normal, 'unknown node properties cannot influence the launched job');
+		assert.deepEqual(polluted, original, 'stored node data is not rewritten');
+		assert.deepEqual(child.params, settings.params, 'Plugin parameters and nested data are preserved');
+		for (var key of ['targets', 'expression', 'algo', 'tags', 'category', 'plugin']) assert.deepEqual(child[key], settings[key], key + ' is preserved');
+		assert.equal(child.plabel, settings.label, 'node label becomes the child label');
+		assert.equal(child.picon, settings.icon, 'node icon becomes the child icon');
+		assert.deepEqual(child.input, overrides.input, 'inherited input is preserved');
+		assert.equal(child.until, overrides.until, 'controller delay is preserved');
+		assert.equal(child.actions[0].type, 'disable', 'attached actions are preserved');
+		assert.equal(child.limits[0].duration, 60, 'attached limits are preserved');
+		assert.deepEqual(child.magic, api.jobDetails.parent.magic, 'trusted Magic metadata is preserved');
+		assert.equal(child.test_actions, false, 'parent test flags override node data');
+		assert.equal(child.invisible, true);
+		assert.equal(child.ephemeral, true);
+		child.params.payload.update_event = 'changed child data';
+		assert.equal(polluted.params.payload.update_event, 'ordinary nested data', 'node parameters are deeply copied');
+		
+		// Retargeting and replay still use their existing runtime paths.
+		parent.params._xy_override_algo = 'least_cpu';
+		assert.equal(launch(settings).algo, 'least_cpu', 'documented retargeting still overrides node settings');
+		var replay;
+		api.replayWorkflowJob = opts => { replay = opts; };
+		var count = f.jobs.length;
+		var opts = { job: parent, node: { id: 'step', data: { replay: 'archived_job' } } };
+		Workflows.prototype.runWFNode_job.call(api, opts);
+		assert.equal(replay, opts, 'replay is dispatched before the filtered copy');
+		assert.equal(f.jobs.length, count, 'replay does not launch a fresh job');
 	},
 	
 	async function test_workflow_job_copy_uses_trusted_node_declarations(test) {
