@@ -372,6 +372,69 @@ exports.tests = [
 		test.done();
 	},
 	
+	function test_diagnostic_report_uses_safe_markdown_for_existing_entries(test) {
+		// Existing Activity rows may contain unauthenticated peer host names.
+		// Exercise the real report builder and dialog renderer, including critical
+		// details, so removing the safe-rendering flag exposes the regression.
+		var payload = 'h<img src=x onerror="alert(1)">';
+		var rows = [
+			{ id: 'old_warning', action: 'warning', epoch: 1, description: 'Conductor authentication failure: ' + payload },
+			{ id: 'normal_warning', action: 'warning', epoch: 1, description: 'Conductor authentication failure: host-b' },
+			{ id: 'old_critical', action: 'critical', epoch: 1, description: '<svg onload="alert(1)">',
+				details: '<script>alert(1)</script>\n[click](javascript:alert(1))\n\n**Readable details**\n\n```\ncount < 5\n```' }
+		];
+		var html;
+		var context = vm.createContext({
+			Page: class {}, config: { ui, tz: 'UTC' }, marked,
+			time_now: () => 1, num_keys: value => Object.keys(value).length, commify: String,
+			hash_keys_to_array: Object.keys, substitute: Tools.sub.bind(Tools),
+			ucfirst: value => value[0].toUpperCase() + value.slice(1),
+			escape_regexp: value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+			encode_entities: value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+			encode_attrib_entities: value => value.replace(/"/g, '&quot;'),
+			CodeMirror: { defineMode() {} }, $: { fn: {} },
+			Dialog: { showProgress() {}, hide() {} },
+			CodeEditor: { showSimpleDialog(title, content) { html = content; } },
+			app: {
+				users: [{ username: 'reviewer' }], user: { timezone: 'UTC' }, masters: {}, servers: {}, stats: {},
+				api: { get(name, opts, callback) {
+					assert.equal(name, 'app/search_activity');
+					assert.equal(opts.limit, 50);
+					assert.match(opts.query, /action:critical\|error\|warning date:>=/);
+					callback({ rows });
+				} }
+			}
+		});
+		
+		// Keep the real Base dialog method and Markdown helper. Only unrelated
+		// UI setup, date formatting and the Activity API transport need stubs.
+		for (var file of ['../../htdocs/js/utils.js', '../../htdocs/js/pages/Base.class.js']) {
+			vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+		}
+		context.Page.PageUtils = context.Page.Base;
+		vm.runInContext(fs.readFileSync(require.resolve('../../htdocs/js/pages/admin/System.class.js'), 'utf8'), context);
+		var page = new context.Page.System();
+		Object.assign(page, {
+			data: { storage_engine: 'Test', db: { records: { jobs: 0 } } },
+			getNiceDateTimeText: () => 'date', getShortDateTimeText: () => 'date',
+			getDateArgsTZ: () => ({ year: 2026, month: 12 }), parseDateTZ: () => 1,
+			highlightCodeBlocks() {}, expandInlineImages() {}
+		});
+		page.do_diag_report();
+		
+		assert.doesNotMatch(html, /<img|<svg|<script|href="javascript:/i, 'stored HTML and unsafe links never become active markup');
+		assert.match(html, /&lt;img/, 'warning payload remains visible as text');
+		assert.match(html, /&lt;svg/, 'critical description remains visible as text');
+		assert.match(html, /&lt;script/, 'critical details remain visible as text');
+		assert.match(html, /host-b/, 'ordinary host names are preserved');
+		assert.match(html, /<table>/, 'the Activity summary remains a Markdown table');
+		assert.match(html, /<strong>Readable details<\/strong>/, 'normal Markdown remains formatted');
+		assert.match(html, /<pre><code>count &lt; 5/, 'code blocks preserve literal comparisons');
+		assert.ok(page._temp_code.includes(payload), 'clipboard Markdown retains the original warning text');
+		assert.ok(page._temp_code.includes(rows[2].details), 'clipboard Markdown retains the original critical details');
+		test.done();
+	},
+	
 	async function test_master_register_accepts_both_auth_protocols(test) {
 		var conductor = Object.create(Engine.prototype);
 		var host = 'conductor.example';

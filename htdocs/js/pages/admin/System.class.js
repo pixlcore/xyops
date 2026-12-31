@@ -1343,7 +1343,7 @@ Page.System = class System extends Page.PageUtils {
 			md = md.replace( /\b(::ffff:)?(\d+\.\d+\.\d+\.\d+)\b/g, () => redacted );
 			md = md.replace( /\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\b/g, () => redacted );
 			
-			self.viewMarkdownAuto(config.ui.titles.view_diagnostic_report, md);
+			self.viewMarkdownAuto(config.ui.titles.view_diagnostic_report, md, null, true);
 		} ); // api.get
 	}
 	
